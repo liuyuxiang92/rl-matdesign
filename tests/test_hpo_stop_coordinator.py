@@ -83,6 +83,7 @@ def test_custom_sigterm_handler_is_preserved():
 
 @pytest.mark.parametrize('status,returncode', [
     ('COMPLETED', 0), ('INFEASIBLE_EFFICIENCY', 1), ('INFEASIBLE_NUMERICAL', 1),
+    ('INFEASIBLE_CONSTRUCTION_RECOVERY', 1),
 ])
 def test_serial_interrupt_after_worker_completed_is_finalized_without_new_sampling(tmp_path, monkeypatch, status, returncode):
     import subprocess

@@ -42,7 +42,7 @@ def _job(tmp_path, kind="a2c", phase="train", *, terminal=False):
         "environment_contract": {"test": True},
         "scaler_fingerprint": "test", "episodes_completed": 1,
         "training_budget_state": training_budget.state_dict(),
-        "exploration_state": ExplorationController().state_dict(),
+        "exploration_state": ExplorationController(recovery=phase == "train" and kind != "a2c").state_dict(),
     }
     if phase == "generation":
         checkpoint.update(type="hpo_generation", generation_contract={"execution": {}, "sampling": {}, "frozen_artifacts": {}})

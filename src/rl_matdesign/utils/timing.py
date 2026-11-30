@@ -67,6 +67,7 @@ class PredictorTimer:
         "eval_wall_share_s", "rl_update_s", "episode_wall_share_s",
         "md_task_s", "opt_task_s", "structure_other_task_s", "property_s",
         "config_attempted", "config_succeeded", "cache_hit", "timing_incomplete",
+        "exploration_target_used",
     )
 
     def __init__(self, inner: Any, t0: Optional[float] = None, *,

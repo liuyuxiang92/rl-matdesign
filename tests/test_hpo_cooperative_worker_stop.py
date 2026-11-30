@@ -49,6 +49,7 @@ def test_first_signal_waits_for_committed_checkpoint_and_restores_handlers():
     {"status": "COMPLETED"},
     {"status": "INFEASIBLE_EFFICIENCY"},
     {"status": "INFEASIBLE_NUMERICAL"},
+    {"status": "INFEASIBLE_CONSTRUCTION_RECOVERY"},
     {"attempts_started": 10, "unique_evaluated": 4},
 ])
 def test_zero_pending_or_terminal_budget_does_not_interrupt_finalization(changes):

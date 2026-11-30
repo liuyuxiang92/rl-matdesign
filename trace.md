@@ -3111,3 +3111,45 @@ The user wants the best jointly tuned all-three-upgrade recipe, so learner rates
 - Validation:194 schema/controller tests,53 worker/CLI/restart/reporting tests and4 real generation-resume/coordinator tests passed (251 total). New nondefault-list regressions verify actual evaluation, selection and best_generation.yaml export; malformed lists and the former key reject. All three GlassNet CLI validations pass. Ruff, diff checks, delivered base references and ZIP parity pass. The first focused run found two newly authored malformed-list fixtures incorrectly treating numeric strings as invalid; corrected them to nonnumeric strings while preserving existing numeric-string parsing, then all194 passed.
 - Updated Downloads six-file bundle and saved validation/plan evidence under outputs/glassnet_popart_exploration_explicit_target_20261126. No scientific GlassNet HPO launched. Old campaign contracts remain immutable; use their original source to resume or start a new output directory with the renamed schema.
 - Reflect: applied the schema rename across authoring, resolved plans, runtime consumers, examples and export/resume tests; existing configuration-ownership and immutable-contract decisions cover the rationale, so no duplicate memory entry.
+
+
+## 2026-11-30 — Bounded Step3 DQN construction recovery
+<!-- concepts: adaptive-exploration, attempt-accounting, exact-resume -->
+
+Implemented locally on codex/step1-normalization from f94b835b2, preserving the
+starting working changes (snapshot /private/tmp/step3-recovery-start-20261130).
+Adaptive DQN online sampling now feeds typed construction/predictor failures back
+before bounded fresh waves. The versioned adaptive_entropy_v2 profile triggers
+at 64 consecutive construction failures or two phase-aligned 64-attempt windows
+with at least 58 construction failures each; target 1 then holds for 128 fresh
+attempts and requires 64 completed evaluations. Discovery yield and duplicate
+successes are separate diagnostics. Lower-target trials/cooldowns reset; learner,
+optimizer, replay, normalization and archive persist. Terminal recovery failure
+saves latest checkpoint/report and is a terminal HPO result, not SYSTEM_ERROR.
+Warmup, PG, frozen generation and legacy sampling do not enable recovery.
+
+Archive audit verified run 007's 999/1,000 final construction failures. Fixed-window
+B first fires at online attempt 576 (58+62 failures); A first fires at 10,180. Scalar
+and bounded-block controller replay both enter recovery at 576 and stop there;
+recorded later outcomes cannot establish changed-policy recovery. The other nine
+archived prefixes have no trigger. Initial thresholds remain provisional.
+
+Validation: 361 current selected cases pass across runs. The broader 356-case run
+had one new test fixture missing report threshold fields; that fixture was fixed,
+and the final 29-case HPO/DQN integration rerun passes (including five added cases).
+The 69-case controller suite and 263 other regression cases pass. Coverage includes
+actual uniform multi-action sampling, scalar/batch attempt logs, global-budget
+preemption, typed predictor errors, and full MC/bootstrap exact resume with raw
+and PopArt networks/targets/Adam/replay/RNG. Ruff and diff checks pass. No scientific
+GlassNet/oxide reruns, commits, pushes or experiment YAML edits were performed.
+
+Reflection saved pitfall-step3-failure-feedback-001 and
+decision-step3-construction-recovery-001. Review caught a final predictor-failure
+feedback omission, duplicated scalar wave IDs and timing CSV dropping sampler
+target metadata; all fixed and tested. Documentation/evidence:
+docs/step3_construction_recovery.md and docs/validation/step3_construction_recovery_*.
+Resume context: .Codex/checkpoints/codex/step1-normalization-20261130-construction-recovery.yaml.
+
+### 2026-11-30 — Recovery-only publication validation
+<!-- concepts: selective-commits, construction-recovery, reproducibility -->
+User authorized commit and push. Prepared an isolated HEAD-based recovery-only tree: ordinary periodic numbered checkpoints retain HEAD behavior, forced recovery failure saves use latest, and prior latest-only edits remain in the original working tree. All 218 selected checks pass in the publication tree; source hashes and log recorded in docs/validation/step3_construction_recovery_tests_20261130.json. Experiment YAMLs and unrelated documentation/tests remain unstaged. Reflection: overlapping refactors require testing the staged content separately from the combined working tree.

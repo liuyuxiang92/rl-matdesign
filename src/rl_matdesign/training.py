@@ -31,7 +31,7 @@ from .exploration import ExplorationController, entropy_probabilities, normalize
 from .utils.training_budget import TrainingBudget
 from .utils.stage_timing import checkpoint_stage, checkpoint_prepared, record_checkpoint
 from .utils.checkpoint_serialization import save_checkpoint_payload
-from .utils.rollout_errors import InfeasibleEpisode, EvaluationProtocolError
+from .utils.rollout_errors import ConstructionRecoveryFailed, InfeasibleEpisode, EvaluationProtocolError
 from .utils.seeding import capture_rng_state, restore_rng_state
 from .utils.generation_resume import predictor_checkpoint_fields
 from .utils.model_contract import bind_scaler, environment_contract, scaler_fingerprint
@@ -104,19 +104,21 @@ def _exploration_metrics(controller):
     return {"exploration_" + key: value for key, value in controller.diagnostics().items()}
 
 
-def _exploration_failure(pending):
-    def record(_failure, _phase):
+def _exploration_failure(pending, *, recovery=False):
+    def record(failure, _phase):
         pending.append({"key": None, "quality": None, "feasible": None,
-                        "successful": False})
+                        "successful": False,
+                        **({"construction_failure": isinstance(failure, InfeasibleEpisode)}
+                           if recovery else {})})
     return record
 
 
-def _restore_exploration(initial_target, adaptive, state, *, resuming=False):
+def _restore_exploration(initial_target, adaptive, state, *, resuming=False, recovery=False):
     if not adaptive:
         if state is not None:
             raise ValueError("Historical exploration cannot resume a Step3 exploration state")
         return None
-    controller = ExplorationController(initial_target=initial_target, adaptive=True)
+    controller = ExplorationController(initial_target=initial_target, adaptive=True, recovery=recovery)
     if resuming and state is None:
         raise ValueError("Exact resume requires exploration_state; old exploration checkpoints cannot be resumed")
     if state is not None:
@@ -827,7 +829,7 @@ def train_dqn_online(
     exploration = _restore_exploration(
         exploration_target, exploration_adaptive,
         (resume_state or {}).get("exploration_state"),
-        resuming=exact_resume,
+        resuming=exact_resume, recovery=True,
     )
     if exploration is not None and not exact_resume:
         exploration.seed_seen(repr(ep.terminal_key) for ep in gradient_calibration_episodes or ())
@@ -1034,21 +1036,82 @@ def train_dqn_online(
         )
 
     completed = start_ep
+
+    def _save_dqn_checkpoint(*, numbered_path=None):
+        with checkpoint_stage("dqn_train", train_attempts):
+            _save_checkpoint(ckpt_path, {
+                "type": "dqn",
+                "scaler_fingerprint": scaler_fingerprint(scaler),
+                "execution_contract": (checkpoint_cfg or {}).get("execution_contract"),
+                **predictor_checkpoint_fields(timer),
+                "environment_contract": environment_contract(env),
+                "episodes_completed": completed,
+                "training_episodes_completed": train_attempts,
+                "training_sample_session_id": training_samples.session_id if training_samples else None,
+                "training_budget_state": budget.state_dict(),
+                "hpo_state": env.hpo_recorder.checkpoint_state() if getattr(env, "hpo_recorder", None) is not None else None,
+                "training_budget_history_complete": budget_history_complete,
+                "qnet_state": qnet.state_dict(),
+                "target_net_state": target_net.state_dict() if target_net is not None else None,
+                "opt_state": optimizer.state_dict(),
+                "gradient_clipping_state": gradient_clipper.state_dict() if gradient_clipper else None,
+                "buffer": list(buffer),
+                "dqn_buffer_size": dqn_buffer_size,
+                "exploration_state": _exploration_state(exploration),
+                "exploration_adaptive": exploration_adaptive,
+                **({"eps": eps} if not exploration_adaptive else {}),
+            }, numbered_path=numbered_path)
+
+    def _prepare_online_wave(limit):
+        # Include failed-only waves before deciding how to sample another one.
+        _flush_exploration(exploration, exploration_pending, env)
+        budget.check_can_sample()
+        if recorder is not None:
+            # Existing whole-job attempt limits take priority over recovery.
+            limit = recorder.wave_limit(limit)
+        if exploration.diagnostics()["recovery_status"] == "failed":
+            raise ConstructionRecoveryFailed(exploration.diagnostics())
+        return exploration.attempt_allowance(limit), {
+            "exploration_target_used": exploration.target,
+        }
+
+    if exploration is not None:
+        evaluator.failure_callback = _exploration_failure(exploration_pending, recovery=True)
+
     while completed < dqn_num_train_eps:
         budget.check_can_sample()
         qnet.eval()
-        episode = evaluator.next(
-            _rollout_entropy_episode if exploration_adaptive else _rollout_eps_greedy_episode,
-            limit=training_wave_limit(
-                budget, dqn_num_train_eps - completed,
-                checkpoint_freq=ckpt_freq if ckpt_path else 0,
-                completed_attempts=train_attempts,
-            ),
-            retry_scalar=_rollout_with_retry,
-            metadata=({"exploration_target_used": _exploration_target(exploration)}
-                      if exploration_adaptive else {"epsilon_used": eps}),
-            phase="dqn_train",
-        )
+        try:
+            episode = evaluator.next(
+                _rollout_entropy_episode if exploration_adaptive else _rollout_eps_greedy_episode,
+                limit=training_wave_limit(
+                    budget, dqn_num_train_eps - completed,
+                    checkpoint_freq=ckpt_freq if ckpt_path else 0,
+                    completed_attempts=train_attempts,
+                ),
+                retry_scalar=_rollout_with_retry,
+                metadata=({"exploration_target_used": _exploration_target(exploration)}
+                          if exploration_adaptive else {"epsilon_used": eps}),
+                phase="dqn_train",
+                prepare_wave=_prepare_online_wave if exploration is not None else None,
+            )
+        except ConstructionRecoveryFailed as exc:
+            # No prefetched outcomes remain here. Save the consumed attempts and
+            # unchanged learner state even when periodic checkpoints are disabled.
+            if ckpt_path:
+                _save_dqn_checkpoint()
+                from pathlib import Path
+                from .hpo.artifacts import atomic_json
+                atomic_json(Path(ckpt_path).parent / "construction_recovery_failure.json", {
+                    "status": "INFEASIBLE_CONSTRUCTION_RECOVERY",
+                    "checkpoint": str(ckpt_path), "diagnostics": exc.diagnostics,
+                    "episodes_completed": completed,
+                    "training_episodes_completed": train_attempts,
+                })
+            print("[ERROR] Construction recovery exhausted: " + json.dumps(exc.diagnostics, sort_keys=True),
+                  flush=True)
+            pbar.close()
+            raise
         counted = budget.record(episode.terminal_key)
         completed += int(counted)
         train_attempts += 1
@@ -1175,34 +1238,10 @@ def train_dqn_online(
             or budget.consecutive_duplicates >= train_max_duplicate_attempts
         )
         if ckpt_path and ckpt_freq > 0 and (train_attempts % ckpt_freq == 0 or budget_stop):
-            # HPO resumes from the latest synchronized state; keeping every
-            # replay-buffer snapshot makes disk usage grow with every attempt.
-            # A direct atomic replacement also safely replaces an old symlink.
+            # Preserve the existing periodic checkpoint-retention policy.
             _numbered = (None if getattr(env, "hpo_recorder", None) is not None
                          else ckpt_path.replace(".pt", f"-ep{train_attempts}.pt"))
-            with checkpoint_stage("dqn_train", train_attempts):
-                _save_checkpoint(ckpt_path, {
-                    "type": "dqn",
-                    "scaler_fingerprint": scaler_fingerprint(scaler),
-                    "execution_contract": (checkpoint_cfg or {}).get("execution_contract"),
-                    **predictor_checkpoint_fields(timer),
-                    "environment_contract": environment_contract(env),
-                    "episodes_completed": completed,
-                    "training_episodes_completed": train_attempts,
-                    "training_sample_session_id": training_samples.session_id if training_samples else None,
-                    "training_budget_state": budget.state_dict(),
-                    "hpo_state": env.hpo_recorder.checkpoint_state() if getattr(env, "hpo_recorder", None) is not None else None,
-                    "training_budget_history_complete": budget_history_complete,
-                    "qnet_state": qnet.state_dict(),
-                    "target_net_state": target_net.state_dict() if target_net is not None else None,
-                    "opt_state": optimizer.state_dict(),
-                    "gradient_clipping_state": gradient_clipper.state_dict() if gradient_clipper else None,
-                    "buffer": list(buffer),
-                    "dqn_buffer_size": dqn_buffer_size,
-                    "exploration_state": _exploration_state(exploration),
-                    "exploration_adaptive": exploration_adaptive,
-                    **({"eps": eps} if not exploration_adaptive else {}),
-                }, numbered_path=_numbered)
+            _save_dqn_checkpoint(numbered_path=_numbered)
             tqdm.write(f"[INFO] DQN checkpoint saved at episode {train_attempts} "
                        f"(budget {completed}/{dqn_num_train_eps}) → {_numbered or ckpt_path}")
 

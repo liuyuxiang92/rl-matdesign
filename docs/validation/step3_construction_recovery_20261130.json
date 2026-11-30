@@ -1,0 +1,716 @@
+{
+  "archive": {
+    "archive": "/Users/liuyuxiang/Dropbox/step1_step2_step3_bootstrap.tar.bz2",
+    "archive_sha256": "679250cc04951c3c9b902f891af3eee1eeafeaa20a9c10a60669f9cdf556a8f5",
+    "compressed_bytes": 89660144,
+    "regular_files": 232,
+    "uncompressed_regular_bytes": 828119224
+  },
+  "archived_source": {
+    "available": true,
+    "commit": "f94b835b2b8c6f5866a4957641475bc4b1d948dc",
+    "dirty_tracked": true,
+    "patch_file": "git.patch",
+    "patch_sha256": "42fcb055eb315d5b6c09dcd2848413fe8116e23873967f31e28792deb9dd438d",
+    "root": "/aisi/yxliu/code/test_rl_material/oxyhydroxide-catalyst-gen",
+    "tracked_status": " M src/rl_matdesign/training.py\n",
+    "untracked_file_count": 11,
+    "untracked_policy": "not captured automatically; declare assets explicitly"
+  },
+  "retry_override_evidence": "diff --git a/src/rl_matdesign/training.py b/src/rl_matdesign/training.py\nindex a4d2c6a..a270c52 100644\n--- a/src/rl_matdesign/training.py\n+++ b/src/rl_matdesign/training.py\n@@ -58,7 +58,7 @@ from .utils.episode_batch import (\n # systemic is wrong (a broken binary path, a missing model file, ...) that no\n # amount of retrying will fix \u2014 better to fail loudly than spend the rest of\n # the training budget on candidates that never get scored.\n-_MAX_CANDIDATE_RETRIES = 10\n+_MAX_CANDIDATE_RETRIES = 100000\n \n \n def _exploration_observation(episode) -> dict:\n",
+  "selected_member_sha256": {
+    "step1_step2_step3_bootstrap/run_007_eval_0_train_2026112607_gen_0/run_config.json": "fc8b995e15ca27ee0d8c294e9cdd5551224496e9bb3e9708f40e445593982db8",
+    "step1_step2_step3_bootstrap/run_007_eval_0_train_2026112607_gen_0/config.yaml": "b8486c856c9285088b1ca5522458c62eba138d81be6f80dc33277589b520cb8a",
+    "step1_step2_step3_bootstrap/run_007_eval_0_train_2026112607_gen_0/provenance/20261130T034153.502778Z-0f6eeaee446c454e921c408190a35ef3/git.patch": "42fcb055eb315d5b6c09dcd2848413fe8116e23873967f31e28792deb9dd438d",
+    "step1_step2_step3_bootstrap/run_007_eval_0_train_2026112607_gen_0/provenance/20261130T034153.502778Z-0f6eeaee446c454e921c408190a35ef3/execution_contract.json": "ea074500b873ae75c26809be1ee0894178d5df01632597831426e50e1117a0f7",
+    "step1_step2_step3_bootstrap/run_007_eval_0_train_2026112607_gen_0/provenance/20261130T034153.502778Z-0f6eeaee446c454e921c408190a35ef3/manifest.json": "eb83ab659d6b21dcf68172f72e643248010395de3bc16f9686faafbadb2a4cf7",
+    "step1_step2_step3_bootstrap/run_007_eval_0_train_2026112607_gen_0/run.log": "ed4661b305bdee9ad56491fad02c924e61a748f01cbc8bc9668d196a6898d2e1"
+  },
+  "settings": {
+    "train_seed": 2026112607,
+    "train_budget": 10000,
+    "dqn_warmup_eps": 27,
+    "dqn_target_update_freq": 7,
+    "exploration_target": 0.5193423118644113,
+    "train_max_duplicate_attempts": 100000
+  },
+  "phase_status_counts": {
+    "dqn_warmup:infeasible": 23,
+    "dqn_warmup:ok": 27,
+    "dqn_train:ok": 6511,
+    "dqn_train:infeasible": 10082
+  },
+  "online_attempts": 16593,
+  "online_status_counts": {
+    "ok": 6511,
+    "infeasible": 10082
+  },
+  "first_configured_trigger": [
+    "B_first_phase_aligned_64_blocks_58_of_64",
+    {
+      "attempt": 576,
+      "wall_elapsed_s": 786.6718279123306,
+      "phase": "dqn_train",
+      "status": "infeasible",
+      "episode": "",
+      "evaluation_wave_id": "626",
+      "previous_64_failures": 58,
+      "current_64_failures": 62,
+      "first_window_start_attempt": 449
+    }
+  ],
+  "blocks_near_first_configured_trigger": [
+    {
+      "first_attempt": 385,
+      "last_attempt": 448,
+      "construction_failures": 32,
+      "successes": [
+        {
+          "attempt": 385,
+          "episode": "137",
+          "new_successful_candidate": true
+        },
+        {
+          "attempt": 386,
+          "episode": "138",
+          "new_successful_candidate": true
+        },
+        {
+          "attempt": 387,
+          "episode": "139",
+          "new_successful_candidate": true
+        },
+        {
+          "attempt": 388,
+          "episode": "140",
+          "new_successful_candidate": true
+        },
+        {
+          "attempt": 389,
+          "episode": "141",
+          "new_successful_candidate": true
+        },
+        {
+          "attempt": 390,
+          "episode": "142",
+          "new_successful_candidate": true
+        },
+        {
+          "attempt": 391,
+          "episode": "143",
+          "new_successful_candidate": true
+        },
+        {
+          "attempt": 392,
+          "episode": "144",
+          "new_successful_candidate": false
+        },
+        {
+          "attempt": 393,
+          "episode": "145",
+          "new_successful_candidate": true
+        },
+        {
+          "attempt": 397,
+          "episode": "146",
+          "new_successful_candidate": true
+        },
+        {
+          "attempt": 399,
+          "episode": "147",
+          "new_successful_candidate": true
+        },
+        {
+          "attempt": 400,
+          "episode": "148",
+          "new_successful_candidate": false
+        },
+        {
+          "attempt": 401,
+          "episode": "149",
+          "new_successful_candidate": false
+        },
+        {
+          "attempt": 402,
+          "episode": "150",
+          "new_successful_candidate": true
+        },
+        {
+          "attempt": 403,
+          "episode": "151",
+          "new_successful_candidate": true
+        },
+        {
+          "attempt": 405,
+          "episode": "152",
+          "new_successful_candidate": false
+        },
+        {
+          "attempt": 406,
+          "episode": "153",
+          "new_successful_candidate": true
+        },
+        {
+          "attempt": 410,
+          "episode": "154",
+          "new_successful_candidate": false
+        },
+        {
+          "attempt": 414,
+          "episode": "155",
+          "new_successful_candidate": true
+        },
+        {
+          "attempt": 415,
+          "episode": "156",
+          "new_successful_candidate": true
+        },
+        {
+          "attempt": 417,
+          "episode": "157",
+          "new_successful_candidate": true
+        },
+        {
+          "attempt": 419,
+          "episode": "158",
+          "new_successful_candidate": false
+        },
+        {
+          "attempt": 427,
+          "episode": "159",
+          "new_successful_candidate": true
+        },
+        {
+          "attempt": 428,
+          "episode": "160",
+          "new_successful_candidate": true
+        },
+        {
+          "attempt": 429,
+          "episode": "161",
+          "new_successful_candidate": true
+        },
+        {
+          "attempt": 431,
+          "episode": "162",
+          "new_successful_candidate": true
+        },
+        {
+          "attempt": 435,
+          "episode": "163",
+          "new_successful_candidate": true
+        },
+        {
+          "attempt": 438,
+          "episode": "164",
+          "new_successful_candidate": true
+        },
+        {
+          "attempt": 442,
+          "episode": "165",
+          "new_successful_candidate": true
+        },
+        {
+          "attempt": 443,
+          "episode": "166",
+          "new_successful_candidate": true
+        },
+        {
+          "attempt": 444,
+          "episode": "167",
+          "new_successful_candidate": true
+        },
+        {
+          "attempt": 448,
+          "episode": "168",
+          "new_successful_candidate": true
+        }
+      ]
+    },
+    {
+      "first_attempt": 449,
+      "last_attempt": 512,
+      "construction_failures": 58,
+      "successes": [
+        {
+          "attempt": 452,
+          "episode": "169",
+          "new_successful_candidate": true
+        },
+        {
+          "attempt": 474,
+          "episode": "170",
+          "new_successful_candidate": true
+        },
+        {
+          "attempt": 492,
+          "episode": "171",
+          "new_successful_candidate": true
+        },
+        {
+          "attempt": 498,
+          "episode": "172",
+          "new_successful_candidate": true
+        },
+        {
+          "attempt": 499,
+          "episode": "173",
+          "new_successful_candidate": true
+        },
+        {
+          "attempt": 509,
+          "episode": "174",
+          "new_successful_candidate": true
+        }
+      ]
+    },
+    {
+      "first_attempt": 513,
+      "last_attempt": 576,
+      "construction_failures": 62,
+      "successes": [
+        {
+          "attempt": 523,
+          "episode": "175",
+          "new_successful_candidate": true
+        },
+        {
+          "attempt": 549,
+          "episode": "176",
+          "new_successful_candidate": true
+        }
+      ]
+    }
+  ],
+  "cross_run_online_summary": [
+    {
+      "run": "run_001_eval_0_train_2026112601_gen_0",
+      "attempts": 8679,
+      "status_counts": {
+        "infeasible": 1115,
+        "ok": 7564
+      },
+      "final_1000_status_counts": {
+        "ok": 998,
+        "infeasible": 2
+      },
+      "first_configured_B": null,
+      "first_A": null
+    },
+    {
+      "run": "run_002_eval_0_train_2026112602_gen_0",
+      "attempts": 5372,
+      "status_counts": {
+        "ok": 5178,
+        "infeasible": 194
+      },
+      "final_1000_status_counts": {
+        "ok": 995,
+        "infeasible": 5
+      },
+      "first_configured_B": null,
+      "first_A": null
+    },
+    {
+      "run": "run_003_eval_0_train_2026112603_gen_0",
+      "attempts": 4740,
+      "status_counts": {
+        "ok": 4529,
+        "infeasible": 211
+      },
+      "final_1000_status_counts": {
+        "ok": 990,
+        "infeasible": 10
+      },
+      "first_configured_B": null,
+      "first_A": null
+    },
+    {
+      "run": "run_004_eval_0_train_2026112604_gen_0",
+      "attempts": 4941,
+      "status_counts": {
+        "infeasible": 150,
+        "ok": 4791
+      },
+      "final_1000_status_counts": {
+        "ok": 996,
+        "infeasible": 4
+      },
+      "first_configured_B": null,
+      "first_A": null
+    },
+    {
+      "run": "run_005_eval_0_train_2026112605_gen_0",
+      "attempts": 4777,
+      "status_counts": {
+        "ok": 4623,
+        "infeasible": 154
+      },
+      "final_1000_status_counts": {
+        "ok": 999,
+        "infeasible": 1
+      },
+      "first_configured_B": null,
+      "first_A": null
+    },
+    {
+      "run": "run_006_eval_0_train_2026112606_gen_0",
+      "attempts": 6510,
+      "status_counts": {
+        "ok": 6229,
+        "infeasible": 281
+      },
+      "final_1000_status_counts": {
+        "ok": 1000
+      },
+      "first_configured_B": null,
+      "first_A": null
+    },
+    {
+      "run": "run_007_eval_0_train_2026112607_gen_0",
+      "attempts": 16593,
+      "status_counts": {
+        "ok": 6511,
+        "infeasible": 10082
+      },
+      "final_1000_status_counts": {
+        "infeasible": 999,
+        "ok": 1
+      },
+      "first_configured_B": {
+        "attempt": 576,
+        "wall_elapsed_s": 786.6718279123306,
+        "phase": "dqn_train",
+        "status": "infeasible",
+        "episode": "",
+        "evaluation_wave_id": "626",
+        "previous_64_failures": 58,
+        "current_64_failures": 62,
+        "first_window_start_attempt": 449
+      },
+      "first_A": {
+        "attempt": 10180,
+        "wall_elapsed_s": 7475.121744483709,
+        "phase": "dqn_train",
+        "status": "infeasible",
+        "episode": "",
+        "evaluation_wave_id": "10230"
+      }
+    },
+    {
+      "run": "run_008_eval_0_train_2026112608_gen_0",
+      "attempts": 8380,
+      "status_counts": {
+        "infeasible": 812,
+        "ok": 7568
+      },
+      "final_1000_status_counts": {
+        "ok": 987,
+        "infeasible": 13
+      },
+      "first_configured_B": null,
+      "first_A": null
+    },
+    {
+      "run": "run_009_eval_0_train_2026112609_gen_0",
+      "attempts": 6468,
+      "status_counts": {
+        "ok": 6149,
+        "infeasible": 319
+      },
+      "final_1000_status_counts": {
+        "ok": 978,
+        "infeasible": 22
+      },
+      "first_configured_B": null,
+      "first_A": null
+    },
+    {
+      "run": "run_010_eval_0_train_2026112610_gen_0",
+      "attempts": 5255,
+      "status_counts": {
+        "ok": 5029,
+        "infeasible": 226
+      },
+      "final_1000_status_counts": {
+        "ok": 996,
+        "infeasible": 4
+      },
+      "first_configured_B": null,
+      "first_A": null
+    }
+  ],
+  "method_and_limitations": {
+    "order": "episode_timing.csv file order, split by phase; no sorting by predictor records",
+    "construction_failure": "timing status == infeasible",
+    "A": "64 consecutive construction failures, tested after each observed online attempt",
+    "B_rolling": "last128 attempts split into two disjoint consecutive64 windows, each >=58 construction failures",
+    "B_aligned": "consecutive64 blocks aligned at online phase start, both >=58 construction failures",
+    "configured_B": "B_aligned; B_rolling is an optional comparison and is NOT the implemented trigger",
+    "memory": "streaming bzip2/tar; one timing CSV plus retained run007 trace as scalar records; evaluations parsed line by line; no binary members opened",
+    "limitation": "retrospective trigger timing only; no counterfactual recovery/performance claim; archive is incomplete running snapshot"
+  },
+  "predictor_counts": {
+    "rows": 6638,
+    "status_counts": {
+      "ok": 6638
+    },
+    "phase_status_counts": {
+      "calibration:ok": 100,
+      "train:ok": 6538
+    },
+    "error_counts": {}
+  },
+  "tail_1000": {
+    "rows": 1000,
+    "status_counts": {
+      "infeasible": 999,
+      "ok": 1
+    },
+    "start": {
+      "attempt": 15594,
+      "wall_elapsed_s": 10711.729765363038,
+      "phase": "dqn_train",
+      "status": "infeasible",
+      "episode": "",
+      "evaluation_wave_id": "15644"
+    },
+    "end": {
+      "attempt": 16593,
+      "wall_elapsed_s": 11398.59019729495,
+      "phase": "dqn_train",
+      "status": "infeasible",
+      "episode": "",
+      "evaluation_wave_id": "16643"
+    }
+  },
+  "h_star_evidence": {
+    "source": "run.log tqdm target display rounded to three decimals; exact runtime state was not unpickled",
+    "last_target_display": 0.319,
+    "initial_target": 0.5193423118644113
+  },
+  "controller_replay": {
+    "module": "/Users/liuyuxiang/Dropbox/Macbook_air/aisi/shanghai/reinforcement_learning/rl-matdesign/.worktrees/step1-normalization/src/rl_matdesign/exploration.py",
+    "module_sha256": "3ca7d8e8f954911e61abab542547080d33b5b474fbcdbfaf89f8969853eff1f6",
+    "profile": {
+      "name": "adaptive_entropy_v2",
+      "version": 2,
+      "entropy": "mean_per_unforced_decision_H_over_log_legal_count",
+      "temperature_iterations": 64,
+      "temperature_max_logit_gap": 1024.0,
+      "score_resolution_relative": 7.105427357601002e-15,
+      "score_span_over_scale_floor": 1e-08,
+      "target_min": 0.0,
+      "target_max": 1.0,
+      "target_step": 0.05,
+      "coefficient_initial": 0.01,
+      "coefficient_min": 1e-06,
+      "coefficient_max": 10.0,
+      "coefficient_log_rate": 0.05,
+      "window_attempts": 64,
+      "window_closure": "at_collection_block_end_after_minimum_attempts",
+      "cooldown_windows": 2,
+      "sustained_windows": 2,
+      "low_novelty": 0.2,
+      "productive_novelty": 0.5,
+      "min_success_rate": 0.5,
+      "min_qualified_quality_samples": 8,
+      "trial_settle_windows": 1,
+      "trial_measure_windows": 2,
+      "quality_direction": "higher_is_better_feasible_only",
+      "archive": "canonical_successful_evaluations_including_infeasible",
+      "trial_acceptance": "pareto_improvement_in_unique_feasible_yield_and_mean_quality",
+      "feedback_evidence": "sequential_observational_not_causal",
+      "failure_policy": "count_attempt_without_novelty_credit",
+      "recovery_scope": "explicitly_enabled_adaptive_dqn_training_only",
+      "recovery_consecutive_construction_failures": 64,
+      "recovery_detection_window_attempts": 64,
+      "recovery_window_construction_failures": 58,
+      "recovery_qualifying_windows": 2,
+      "recovery_attempts": 128,
+      "recovery_min_successes": 64,
+      "recovery_target": 1.0,
+      "recovery_exit": "retain_uniform_target_reset_detection_and_outer_feedback",
+      "recovery_failure": "terminal_until_run_is_stopped",
+      "recovery_success": "completed_and_evaluated_including_duplicates",
+      "recovery_detection_clock": "all_attempts_nonoverlapping_windows_predictor_failure_breaks_streak",
+      "previous_state_compatibility": "reject_v1_missing_recovery_history"
+    },
+    "runs": {
+      "single_attempt": {
+        "stopped_after_attempt": 576,
+        "wall_elapsed_s": 786.6718279123306,
+        "diagnostics": {
+          "profile": "adaptive_entropy_v2",
+          "target": 1.0,
+          "coefficient": 0.01,
+          "attempts": 576,
+          "unique": 287,
+          "windows": 8,
+          "cooldown_windows": 0,
+          "trial_active": false,
+          "entropy_updates": 0,
+          "last_action": "recovery_started",
+          "last_window_attempts": null,
+          "novelty_rate": null,
+          "success_rate": null,
+          "useful_yield": null,
+          "mean_quality": null,
+          "best_quality": null,
+          "trial_settle_remaining": null,
+          "trial_measured_windows": null,
+          "recovery_enabled": true,
+          "recovery_status": "recovering",
+          "recovery_trigger": "dense_construction_failures",
+          "recovery_entries": 1,
+          "recovery_attempt_limit": 128,
+          "recovery_min_successes": 64,
+          "recovery_attempts": 0,
+          "recovery_successes": 0,
+          "recovery_successful_duplicates": 0,
+          "recovery_new_feasible": 0,
+          "recovery_new_feasible_yield": 0.0,
+          "recovery_remaining": 128,
+          "construction_failure_streak": 0,
+          "construction_window_attempts": 0,
+          "construction_window_failures": 0,
+          "construction_qualifying_windows": 0
+        },
+        "recovery": {
+          "status": "recovering",
+          "consecutive_failures": 0,
+          "window_attempts": 0,
+          "window_failures": 0,
+          "qualifying_windows": 0,
+          "entries": 1,
+          "trigger": "dense_construction_failures",
+          "prior_target": 0.5193423118644113,
+          "attempts": 0,
+          "successes": 0,
+          "successful_duplicates": 0,
+          "new_feasible": 0
+        },
+        "last_blocks": [
+          {
+            "first_attempt": 572,
+            "last_attempt": 572,
+            "count": 1,
+            "action": "collecting"
+          },
+          {
+            "first_attempt": 573,
+            "last_attempt": 573,
+            "count": 1,
+            "action": "collecting"
+          },
+          {
+            "first_attempt": 574,
+            "last_attempt": 574,
+            "count": 1,
+            "action": "collecting"
+          },
+          {
+            "first_attempt": 575,
+            "last_attempt": 575,
+            "count": 1,
+            "action": "collecting"
+          },
+          {
+            "first_attempt": 576,
+            "last_attempt": 576,
+            "count": 1,
+            "action": "recovery_started"
+          }
+        ]
+      },
+      "bounded_blocks": {
+        "stopped_after_attempt": 576,
+        "wall_elapsed_s": 786.6718279123306,
+        "diagnostics": {
+          "profile": "adaptive_entropy_v2",
+          "target": 1.0,
+          "coefficient": 0.01,
+          "attempts": 576,
+          "unique": 287,
+          "windows": 8,
+          "cooldown_windows": 0,
+          "trial_active": false,
+          "entropy_updates": 0,
+          "last_action": "recovery_started",
+          "last_window_attempts": null,
+          "novelty_rate": null,
+          "success_rate": null,
+          "useful_yield": null,
+          "mean_quality": null,
+          "best_quality": null,
+          "trial_settle_remaining": null,
+          "trial_measured_windows": null,
+          "recovery_enabled": true,
+          "recovery_status": "recovering",
+          "recovery_trigger": "dense_construction_failures",
+          "recovery_entries": 1,
+          "recovery_attempt_limit": 128,
+          "recovery_min_successes": 64,
+          "recovery_attempts": 0,
+          "recovery_successes": 0,
+          "recovery_successful_duplicates": 0,
+          "recovery_new_feasible": 0,
+          "recovery_new_feasible_yield": 0.0,
+          "recovery_remaining": 128,
+          "construction_failure_streak": 0,
+          "construction_window_attempts": 0,
+          "construction_window_failures": 0,
+          "construction_qualifying_windows": 0
+        },
+        "recovery": {
+          "status": "recovering",
+          "consecutive_failures": 0,
+          "window_attempts": 0,
+          "window_failures": 0,
+          "qualifying_windows": 0,
+          "entries": 1,
+          "trigger": "dense_construction_failures",
+          "prior_target": 0.5193423118644113,
+          "attempts": 0,
+          "successes": 0,
+          "successful_duplicates": 0,
+          "new_feasible": 0
+        },
+        "last_blocks": [
+          {
+            "first_attempt": 385,
+            "last_attempt": 447,
+            "count": 63,
+            "action": "collecting"
+          },
+          {
+            "first_attempt": 448,
+            "last_attempt": 448,
+            "count": 1,
+            "action": "hold"
+          },
+          {
+            "first_attempt": 449,
+            "last_attempt": 512,
+            "count": 64,
+            "action": "evaluation_failure_hold"
+          },
+          {
+            "first_attempt": 513,
+            "last_attempt": 573,
+            "count": 61,
+            "action": "collecting"
+          },
+          {
+            "first_attempt": 574,
+            "last_attempt": 576,
+            "count": 3,
+            "action": "recovery_started"
+          }
+        ]
+      }
+    },
+    "limitations": "qualities=None; detector-only replay; stops before any recovery-policy outcome; no 128-attempt exit simulation"
+  },
+  "limitations": "Archived snapshot is incomplete. Replay stops at the first configured trigger; outcomes after a changed policy are unknown. Other runs have no observed trigger in their archived prefixes."
+}

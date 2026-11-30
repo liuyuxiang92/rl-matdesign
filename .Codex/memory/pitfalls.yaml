@@ -464,3 +464,25 @@
   - numerical-stability
   - entropy
   - policy-gradients
+
+- id: pitfall-step3-failure-feedback-001
+  date: '2026-11-30'
+  expires: '2027-02-28'
+  title: Failure-only collection must feed back before another sampling wave
+  wrong: >-
+    Buffering construction failures until a completed rollout returns, while low
+    success windows hold the entropy target, can trap DQN in unchanged retries.
+    Passing target metadata to PredictorTimer is insufficient when its fixed CSV
+    field list drops the field.
+  right: >-
+    Classify InfeasibleEpisode separately from CandidateEvaluationFailed. Drain
+    attempt feedback before each bounded fresh wave, including the final predictor
+    failure before its retry guard raises. Persist exploration_target_used in the
+    actual timing CSV and test the written artifact, not just in-memory snapshots.
+  impact: >-
+    Archived run 007 had 999 construction failures in its last 1,000 attempts while
+    the displayed target stayed 0.319. Without terminal HPO classification, a bounded
+    recovery failure could also be mislabeled SYSTEM_ERROR and relaunched.
+  files: [src/rl_matdesign/training.py, src/rl_matdesign/utils/episode_batch.py,
+    src/rl_matdesign/utils/timing.py, src/rl_matdesign/hpo/job_runner.py]
+  tags: [exploration, attempt-accounting, failure-feedback]

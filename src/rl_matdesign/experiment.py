@@ -177,10 +177,16 @@ def main() -> None:
             resources.callback(signal.signal, signal.SIGTERM, signal.SIG_DFL)
             signal.signal(signal.SIGTERM, _terminate_experiment)
         from .utils.candidate_budget import EfficiencyLimitReached
+        from .utils.rollout_errors import ConstructionRecoveryFailed
         try:
             _run_experiment(resources)
         except EfficiencyLimitReached as exc:
             print(f"[HPO] INFEASIBLE_EFFICIENCY: {exc}", flush=True)
+        except ConstructionRecoveryFailed as exc:
+            print(f"[DQN] INFEASIBLE_CONSTRUCTION_RECOVERY: {exc}", flush=True)
+            # Keep the original exception active while recorders close so HPO
+            # records a terminal sampling failure, never an infrastructure retry.
+            raise
 
 
 def _terminate_experiment(signum, _frame) -> None:
@@ -213,7 +219,8 @@ def _validate_exploration_resume(saved, config):
         return
     if state is None:
         raise ValueError("Exact resume requires exploration controller state")
-    controller = ExplorationController(config.get("exploration_target", 0.7), True)
+    controller = ExplorationController(config.get("exploration_target", 0.7), True,
+                                       recovery=saved.get("type") == "dqn")
     controller.load_state_dict(state)
 
 

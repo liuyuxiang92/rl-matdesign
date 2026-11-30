@@ -382,7 +382,7 @@ Both targets lie in `[0, 1]` and support the same method maps as `train_budget`.
 They are fractions of maximum action entropy, not random-action percentages.
 `exploration_adaptive: true` selects this protocol. The targets are initial
 values and can change as discoveries accumulate.
-The shared `adaptive_entropy_v1` profile owns numerical safeguards, response
+The shared `adaptive_entropy_v2` profile owns numerical safeguards, response
 rates, observation windows and target-change limits; its complete values are
 persisted in execution contracts rather than exposed as scenario knobs.
 
@@ -402,6 +402,17 @@ window. Trials are observational: learning and sampling noise can confound their
 comparison. No extra property-evaluation probes or budget optimization are added.
 Changing an A2C target changes subsequent learning pressure, not current action
 probabilities. Returning to a previous target does not undo model updates.
+
+Adaptive DQN training after random warmup also has bounded construction recovery:
+64 consecutive construction failures, or at least 58 failures in each of two
+consecutive non-overlapping 64-attempt windows, forces uniform legal-action
+sampling for 128 fresh attempts. At least 64 completed evaluations are required
+to resume adaptation at target 1; otherwise training stops with a saved recovery
+failure report. Predictor failures do not trigger this recovery. Existing attempt
+and duplicate limits still apply. These shared provisional thresholds add no YAML
+fields. Recovery is disabled for warmup, policy-gradient training, generation,
+and legacy exploration. See [construction recovery](step3_construction_recovery.md)
+for accounting, resume compatibility, evidence and validation limits.
 
 Training and generation maintain separate controllers. Generation seeds its
 novelty archive from training, including when loading newly saved weight artifacts.

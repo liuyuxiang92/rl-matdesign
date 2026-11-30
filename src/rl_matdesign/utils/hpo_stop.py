@@ -14,7 +14,8 @@ import threading
 
 
 _active_stop = None
-_TERMINAL = {"COMPLETED", "INFEASIBLE_EFFICIENCY", "INFEASIBLE_NUMERICAL"}
+_TERMINAL = {"COMPLETED", "INFEASIBLE_EFFICIENCY", "INFEASIBLE_NUMERICAL",
+             "INFEASIBLE_CONSTRUCTION_RECOVERY"}
 
 
 class _StopRequest:
@@ -75,6 +76,12 @@ def checkpoint_committed(data):
         return
     counters = ("pending", "attempts_started", "unique_evaluated", "target_unique", "max_attempts")
     if any(type(budget.get(name)) is not int for name in counters):
+        return
+    exploration = data.get("exploration_state")
+    if (isinstance(exploration, dict)
+            and exploration.get("recovery", {}).get("status") == "failed"):
+        # The terminal recovery checkpoint precedes recorder.close(). Let the
+        # original failure finalize its ledger/report, even if a stop is pending.
         return
     if (data.get("type") == "reward_calibration"
             and data.get("accounting") == "outside_training_budget"):

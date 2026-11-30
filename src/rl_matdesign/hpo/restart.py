@@ -19,7 +19,8 @@ from .artifacts import (
 )
 
 _CLASSIFICATIONS = ("CACHED", "SYNCHRONIZED", "RECOVERABLE_TERMINAL", "BLOCKED")
-_TERMINAL = {"COMPLETED", "INFEASIBLE_EFFICIENCY", "INFEASIBLE_NUMERICAL"}
+_TERMINAL = {"COMPLETED", "INFEASIBLE_EFFICIENCY", "INFEASIBLE_NUMERICAL",
+             "INFEASIBLE_CONSTRUCTION_RECOVERY"}
 _RETRYABLE_RESULTS = {"INTERRUPTED", "INCOMPLETE", "SYSTEM_ERROR"}
 _COUNTERS = ("attempts_started", "unique_evaluated", "target_unique", "max_attempts",
              "pending", "failed_attempts", "preparation_only_attempts")
@@ -279,7 +280,7 @@ def _validate_exploration_state(saved, contract):
     settings = _mapping(exploration.get("config"), "Exploration configuration")
     _require_fields(settings, ("initial_target", "adaptive"), "Exploration configuration")
     target = contract.get("exploration_target", contract.get("gen_exploration_target", settings["initial_target"]))
-    controller = ExplorationController(target, True)
+    controller = ExplorationController(target, True, recovery=saved.get("type") == "dqn")
     controller.load_state_dict(exploration)
     return True
 

@@ -95,6 +95,7 @@ class EpisodeBatchEvaluator:
         if callable(record):
             record({
                 **getattr(failure, "episode_timing", {}),
+                **getattr(failure, "episode_metadata", {}),
                 "phase": phase, "status": "infeasible" if isinstance(failure, InfeasibleEpisode) else "failed", "episode": None,
                 "formula": getattr(failure, "episode_formula", ""),
                 "rl_update_s": 0.0,
@@ -108,6 +109,17 @@ class EpisodeBatchEvaluator:
         except Exception:
             return ""
 
+    def _settle_failure(self, failure, metadata=None):
+        if self.hpo_recorder is None:
+            return
+        settle = self.hpo_recorder.failure
+        parameters = inspect.signature(settle).parameters
+        if "failure" in parameters or any(
+                p.kind == inspect.Parameter.VAR_KEYWORD for p in parameters.values()):
+            settle(failure=failure, metadata=dict(metadata or {}))
+        else:
+            settle()
+
     def _timing(self, rollout_s, eval_share, count, details=None):
         return {
             **(details or {}),
@@ -119,7 +131,7 @@ class EpisodeBatchEvaluator:
             "episode_wall_share_s": rollout_s + eval_share,
         }
 
-    def _scalar_rollout(self, rollout, phase):
+    def _scalar_rollout(self, rollout, phase, metadata=None):
         if self.hpo_recorder is not None:
             self.hpo_recorder.start()
         self.wave_id += 1
@@ -134,8 +146,7 @@ class EpisodeBatchEvaluator:
                 raise CandidateEvaluationFailed("Terminal candidate was not evaluated")
         except (CandidateEvaluationFailed, InfeasibleEpisode) as exc:
             failure = exc
-            if self.hpo_recorder is not None:
-                self.hpo_recorder.failure()
+            self._settle_failure(exc, metadata)
             raise
         finally:
             elapsed = time.perf_counter() - started
@@ -148,6 +159,7 @@ class EpisodeBatchEvaluator:
             if failure is not None:
                 failure.episode_timing = self._scalar_timing
                 failure.episode_formula = self._failed_formula()
+                failure.episode_metadata = dict(metadata or {})
                 self._record_failure(failure, phase)
 
     def _refresh_size(self):
@@ -184,6 +196,7 @@ class EpisodeBatchEvaluator:
             except (CandidateEvaluationFailed, InfeasibleEpisode) as exc:
                 exc.episode_formula = self._failed_formula()
                 exc.episode_timing = self._timing(time.perf_counter() - started, 0.0, count)
+                exc.episode_metadata = dict(metadata or {})
                 outcomes.append(exc)
                 continue
             finally:
@@ -213,6 +226,7 @@ class EpisodeBatchEvaluator:
                 if isinstance(reward, Exception):
                     reward.episode_timing = episode.timing
                     reward.episode_formula = episode.formula
+                    reward.episode_metadata = dict(episode.metadata)
                     outcomes[index] = reward
                 else:
                     outcomes[index].path[-1].reward = float(reward)
@@ -231,20 +245,27 @@ class EpisodeBatchEvaluator:
         if self.hpo_recorder is not None:
             for index, outcome in enumerate(outcomes):
                 if isinstance(outcome, Exception):
-                    self.hpo_recorder.failure()
+                    self._settle_failure(outcome, getattr(outcome, "episode_metadata", metadata))
                 elif outcome.prediction is None:
                     # Invalid formula rewards are sentinels, not evaluations.
-                    self.hpo_recorder.failure()
-                    outcomes[index] = CandidateEvaluationFailed("Terminal candidate was not evaluated")
+                    failure = CandidateEvaluationFailed("Terminal candidate was not evaluated")
+                    failure.episode_metadata = dict(outcome.metadata)
+                    failure.episode_timing = dict(outcome.timing)
+                    failure.episode_formula = outcome.formula
+                    self._settle_failure(failure, outcome.metadata)
+                    outcomes[index] = failure
                 else:
                     self.hpo_recorder.success(outcome)
         return outcomes
 
     def next(self, rollout: Callable[[], None], *, limit: int,
              retry_scalar: Callable | None = None,
-             metadata: dict | None = None, phase: str = "") -> EpisodeSnapshot:
+             metadata: dict | None = None, phase: str = "",
+             prepare_wave: Callable | None = None) -> EpisodeSnapshot:
         if limit < 1:
             raise ValueError("evaluation wave has no remaining budget")
+        if prepare_wave is not None:
+            return self._next_with_construction_recovery(rollout, limit, phase, prepare_wave)
         while True:
             if not self.pending:
                 # A predictor can change its recommendation between waves.
@@ -303,6 +324,71 @@ class EpisodeBatchEvaluator:
             print(f"[WARN] {kind} (retry "
                   f"{self.failures}/{self.max_retries}), discarding and "
                   f"trying a new candidate: {outcome}")
+
+    def _next_with_construction_recovery(self, rollout, limit, phase, prepare_wave):
+        """Retry construction through controller-bounded, individually attributed waves.
+
+        Only adaptive DQN training opts in. The caller settles outcome feedback
+        and checks its global budgets in ``prepare_wave`` before another draw.
+        Predictor failures retain their separate bounded retry counter.
+        """
+        while True:
+            if not self.pending:
+                wave_limit, metadata = prepare_wave(limit)
+                if wave_limit < 1:
+                    raise ValueError("construction recovery wave has no remaining budget")
+                self._refresh_size()
+                if self.hpo_recorder is not None:
+                    wave_limit = self.hpo_recorder.wave_limit(wave_limit)
+                count = min(self.size, wave_limit, self.max_retries + 1 - self.failures)
+                if self.size == 1:
+                    try:
+                        self._scalar_rollout(rollout, phase, metadata)
+                    except (CandidateEvaluationFailed, InfeasibleEpisode) as failure:
+                        # _scalar_rollout already records this failure exactly once.
+                        self._recovery_retry(failure, prepare_wave, limit)
+                        continue
+                    episode = snapshot_episode(self.env, metadata)
+                    episode.timing = dict(self._scalar_timing)
+                    records = getattr(self.reward_fn, "last_prediction_records", [])
+                    if self.capture_predictions and len(records) == 1:
+                        episode.prediction_record = copy.deepcopy(records[0])
+                    if self.hpo_recorder is not None:
+                        if episode.prediction is None:
+                            failure = CandidateEvaluationFailed("Terminal candidate was not evaluated")
+                            failure.episode_metadata = dict(metadata)
+                            failure.episode_timing = episode.timing
+                            self._settle_failure(failure, metadata)
+                            self._record_failure(failure, phase)
+                            self._recovery_retry(failure, prepare_wave, limit)
+                            continue
+                        self.hpo_recorder.success(episode)
+                    self.failures = 0
+                    return episode
+                self.pending.extend(self._collect(rollout, count, metadata))
+            outcome = self.pending.popleft()
+            if not isinstance(outcome, Exception):
+                self.failures = 0
+                return outcome
+            if not isinstance(outcome, (CandidateEvaluationFailed, InfeasibleEpisode)):
+                raise outcome
+            self._record_failure(outcome, phase)
+            self._recovery_retry(outcome, prepare_wave, limit)
+
+    def _recovery_retry(self, failure, prepare_wave, limit):
+        if isinstance(failure, InfeasibleEpisode):
+            # Construction retries are bounded by recovery/global accounting,
+            # not the independent predictor-health cap.
+            return
+        self.failures += 1
+        if self.failures > self.max_retries:
+            # Wave sizing guarantees every outcome is settled at this boundary.
+            # Include the final failed attempt and give global caps precedence.
+            prepare_wave(limit)
+            raise RuntimeError(
+                f"{self.max_retries + 1} consecutive candidates all failed evaluation -- "
+                f"bounded predictor retry limit reached. Last failure: {failure}"
+            ) from failure
 
 
 def training_wave_limit(budget, remaining: int, *, attempts_remaining: int | None = None,

@@ -10,6 +10,7 @@ from copy import deepcopy
 from pathlib import Path
 
 from .candidate_budget import CandidateBudget, NumericalTrainingError
+from .rollout_errors import ConstructionRecoveryFailed, InfeasibleEpisode
 
 
 def candidate_identity(value):
@@ -64,6 +65,8 @@ class CandidateRecorder:
         self.phase = phase
         self.partial_checkpoint_factory = None
         self.constraint_check = None
+        self.last_failure = None
+        self.construction_recovery = None
         self._records_hash = hashlib.sha256()
         self._records_signature = None
         if resume_state is not None:
@@ -107,7 +110,8 @@ class CandidateRecorder:
         if (saved.get("target_unique") != self.budget.target_unique
                 or str(saved.get("ratio_limit")) != str(float(self.budget.ratio_limit))):
             raise ValueError("HPO resume cannot change budget or efficiency limit")
-        if disk.get("status") in {"COMPLETED", "INFEASIBLE_EFFICIENCY", "INFEASIBLE_NUMERICAL"}:
+        if disk.get("status") in {"COMPLETED", "INFEASIBLE_EFFICIENCY", "INFEASIBLE_NUMERICAL",
+                                  "INFEASIBLE_CONSTRUCTION_RECOVERY"}:
             raise ValueError("Terminal HPO jobs cannot be resumed; reuse their result")
         compare = ("attempts_started", "unique_evaluated", "target_unique", "max_attempts",
                    "pending", "failed_attempts", "preparation_only_attempts")
@@ -130,13 +134,20 @@ class CandidateRecorder:
         self.budget.attempts_started = saved["attempts_started"]
         self.budget.failures = saved["failed_attempts"]
         self.budget.preparation_only = saved["preparation_only_attempts"]
+        self.last_failure = disk.get("last_failure")
         self._records_hash = records_hash
         self._records_signature = signature
 
     def flush(self):
         temporary = self.budget_path.with_suffix(".tmp")
         with temporary.open("w", encoding="utf-8") as handle:
-            json.dump({**self.budget.snapshot(), "phase": self.phase}, handle, indent=2, allow_nan=False)
+            diagnostics = {}
+            if self.last_failure is not None:
+                diagnostics["last_failure"] = self.last_failure
+            if self.construction_recovery is not None:
+                diagnostics["construction_recovery"] = self.construction_recovery
+            json.dump({**self.budget.snapshot(), "phase": self.phase, **diagnostics},
+                      handle, indent=2, allow_nan=False)
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(temporary, self.budget_path)
@@ -153,8 +164,15 @@ class CandidateRecorder:
         finally:
             self.flush()
 
-    def failure(self, *, preparation=False):
+    def failure(self, *, preparation=False, failure=None, metadata=None):
         self.budget.settle(preparation=preparation)
+        if failure is not None:
+            self.last_failure = {
+                "kind": "construction_infeasibility" if isinstance(failure, InfeasibleEpisode) else "evaluation_failure",
+                "error_type": type(failure).__name__, "message": str(failure),
+                **{key: deepcopy(value) for key, value in (metadata or {}).items()
+                   if key.startswith("exploration_")},
+            }
         self.flush()
 
     def success(self, episode):
@@ -191,6 +209,9 @@ class CandidateRecorder:
         if error is not None and self.budget.status == "RUNNING":
             if isinstance(error, NumericalTrainingError):
                 self.budget.status = "INFEASIBLE_NUMERICAL"
+            elif isinstance(error, ConstructionRecoveryFailed):
+                self.budget.status = "INFEASIBLE_CONSTRUCTION_RECOVERY"
+                self.construction_recovery = deepcopy(error.diagnostics)
             else:
                 self.budget.status = "INTERRUPTED" if isinstance(error, (KeyboardInterrupt, SystemExit)) else "SYSTEM_ERROR"
         self.budget.finish()

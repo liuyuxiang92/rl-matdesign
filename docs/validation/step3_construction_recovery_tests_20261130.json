@@ -1,0 +1,91 @@
+{
+  "date": "2026-11-30",
+  "branch": "codex/step1-normalization",
+  "head": "f94b835b2b8c6f5866a4957641475bc4b1d948dc",
+  "status": "implemented_and_tested_locally_no_commit_or_push",
+  "current_collected_cases": 361,
+  "final_distinct_current_cases_passing": 361,
+  "verification": [
+    {
+      "scope": "17 selected regression files before five added integration cases",
+      "cases": 356,
+      "passed": 355,
+      "failed": 1,
+      "failure_reason": "The new terminal-recorder test used a hand-authored diagnostic fixture missing the newly required shared threshold fields; fixture updated. No production-code change was needed.",
+      "log": "/private/tmp/step3-recovery-regression-20261130.log"
+    },
+    {
+      "scope": "Final HPO recovery and expanded DQN recovery integration files",
+      "cases": 29,
+      "passed": 29,
+      "failed": 0,
+      "log": "/private/tmp/step3-recovery-new-integration-20261130.log"
+    },
+    {
+      "scope": "Exploration controller and recovery controller files",
+      "cases": 69,
+      "passed": 69,
+      "failed": 0,
+      "note": "Includes existing controller regressions; also passed in the broader run."
+    }
+  ],
+  "coverage": [
+    "63/64 consecutive failures",
+    "57/58 failures in both non-overlapping windows",
+    "intermittent successful duplicates",
+    "failure-only immediate feedback",
+    "trial/cooldown interruption",
+    "128-attempt success/failure exits",
+    "new feasible yield",
+    "MC/bootstrap exact resume with raw and PopArt full learner/target/optimizer/replay/RNG state",
+    "actual uniform multi-action sampler probabilities",
+    "scalar and batched attempt/target CSV accounting",
+    "earlier HPO and duplicate limits",
+    "bounded predictor errors",
+    "HPO terminal finalization and no resampling",
+    "legacy/PG/generation regressions"
+  ],
+  "unrelated_changes": "All starting modified files except training.py, experiment.py and append-only memory/trace entries preserve their saved starting bytes. Existing latest-only checkpoint edits retained; PG and generation source unchanged from the starting snapshot.",
+  "experiment_yamls": "No edits, commits or pushes in this task.",
+  "source_sha256": {
+    "src/rl_matdesign/exploration.py": "3ca7d8e8f954911e61abab542547080d33b5b474fbcdbfaf89f8969853eff1f6",
+    "src/rl_matdesign/training.py": "391a253e79a17a001adceb902a6ac558c1dac23787458ad159af3cdf7cc32ac4",
+    "src/rl_matdesign/experiment.py": "52523ffaec648ef973724e4a5e9794d71278632d602073c72b1b2832cc77ea32",
+    "src/rl_matdesign/utils/episode_batch.py": "1c9ebd2c042ede6ce730786ff46ce5ea5c75672584c0fbbabf0db5cfc17142bf",
+    "src/rl_matdesign/utils/rollout_errors.py": "185d63d8477cf439548fe9bb5d6fcc87631705840f0b34a163586e6eac0f304a",
+    "src/rl_matdesign/utils/candidate_records.py": "2e814d6d4fca10270eed84bdf1e7002646e9af54eaeeab75ffb4dca18aefcf72",
+    "src/rl_matdesign/utils/timing.py": "6f8381431d8f9efa389219413c6cfab574705084ce582242545c047017cdb56d",
+    "src/rl_matdesign/utils/hpo_stop.py": "91bb895a6317ba82e7724427ba79ce54ad156997befda5a25a50c8e9157a8b1d",
+    "src/rl_matdesign/hpo/job_runner.py": "4fbcd2183a743dbd976e7a90e8421a8eed6e9d77f88808877bcb68c89005e63f",
+    "src/rl_matdesign/hpo/restart.py": "ca0d14cd4985282cf5b9905d314558bd2ea3c574885f0c571944ab96a42a0762"
+  },
+  "limitations": [
+    "No live GlassNet/oxide scientific campaign was run.",
+    "Archive replay validates trigger timing only; no changed-policy outcomes.",
+    "Recovery enabled only for adaptive DQN online training after random warmup.",
+    "Older adaptive_entropy_v1 exact resume explicitly rejected; terminal failed controller cannot spend another recovery allowance.",
+    "Threshold validation across paired development and held-out seeds/scenarios remains scientific follow-up."
+  ],
+  "publication_validation": {
+    "date": "2026-11-30",
+    "scope": "Recovery-only commit content exported over HEAD, excluding earlier checkpoint-retention and other unrelated edits",
+    "cases": 218,
+    "passed": 218,
+    "failed": 0,
+    "seconds": 14.52,
+    "log": "/private/tmp/step3-recovery-publication-20261130/validation.log",
+    "retention": "Ordinary periodic checkpoints retain HEAD numbered behavior; forced recovery failure saves replace latest. Earlier latest-only worktree changes remain uncommitted.",
+    "source_sha256": {
+      "src/rl_matdesign/exploration.py": "3ca7d8e8f954911e61abab542547080d33b5b474fbcdbfaf89f8969853eff1f6",
+      "src/rl_matdesign/training.py": "5a8089452b869e18e3d2ee39d9bc0b3b9354934895e844e443b64f095872c17d",
+      "src/rl_matdesign/experiment.py": "7cbc5396467e05f3599d43738b55aedf2b2e3441daf770119e3799c4138fab12",
+      "src/rl_matdesign/utils/episode_batch.py": "1c9ebd2c042ede6ce730786ff46ce5ea5c75672584c0fbbabf0db5cfc17142bf",
+      "src/rl_matdesign/utils/rollout_errors.py": "185d63d8477cf439548fe9bb5d6fcc87631705840f0b34a163586e6eac0f304a",
+      "src/rl_matdesign/utils/candidate_records.py": "2e814d6d4fca10270eed84bdf1e7002646e9af54eaeeab75ffb4dca18aefcf72",
+      "src/rl_matdesign/utils/timing.py": "6f8381431d8f9efa389219413c6cfab574705084ce582242545c047017cdb56d",
+      "src/rl_matdesign/utils/hpo_stop.py": "91bb895a6317ba82e7724427ba79ce54ad156997befda5a25a50c8e9157a8b1d",
+      "src/rl_matdesign/hpo/job_runner.py": "4fbcd2183a743dbd976e7a90e8421a8eed6e9d77f88808877bcb68c89005e63f",
+      "src/rl_matdesign/hpo/restart.py": "ca0d14cd4985282cf5b9905d314558bd2ea3c574885f0c571944ab96a42a0762"
+    }
+  }
+}

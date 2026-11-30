@@ -15,14 +15,17 @@ from typing import Any
 import numpy as np
 
 
-EXPLORATION_PROFILE = "adaptive_entropy_v1"
+EXPLORATION_PROFILE = "adaptive_entropy_v2"
 
 
 def exploration_profile() -> dict[str, Any]:
     """Return every numerical and semantic choice affecting the controller."""
+    window_attempts = 64
+    min_success_rate = 0.5
+    recovery_attempts = 2 * window_attempts
     return {
         "name": EXPLORATION_PROFILE,
-        "version": 1,
+        "version": 2,
         "entropy": "mean_per_unforced_decision_H_over_log_legal_count",
         "temperature_iterations": 64,
         "temperature_max_logit_gap": 1024.0,
@@ -35,13 +38,13 @@ def exploration_profile() -> dict[str, Any]:
         "coefficient_min": 1e-6,
         "coefficient_max": 10.0,
         "coefficient_log_rate": 0.05,
-        "window_attempts": 64,
+        "window_attempts": window_attempts,
         "window_closure": "at_collection_block_end_after_minimum_attempts",
         "cooldown_windows": 2,
         "sustained_windows": 2,
         "low_novelty": 0.2,
         "productive_novelty": 0.5,
-        "min_success_rate": 0.5,
+        "min_success_rate": min_success_rate,
         "min_qualified_quality_samples": 8,
         "trial_settle_windows": 1,
         "trial_measure_windows": 2,
@@ -50,6 +53,19 @@ def exploration_profile() -> dict[str, Any]:
         "trial_acceptance": "pareto_improvement_in_unique_feasible_yield_and_mean_quality",
         "feedback_evidence": "sequential_observational_not_causal",
         "failure_policy": "count_attempt_without_novelty_credit",
+        "recovery_scope": "explicitly_enabled_adaptive_dqn_training_only",
+        "recovery_consecutive_construction_failures": window_attempts,
+        "recovery_detection_window_attempts": window_attempts,
+        "recovery_window_construction_failures": 58,
+        "recovery_qualifying_windows": 2,
+        "recovery_attempts": recovery_attempts,
+        "recovery_min_successes": math.ceil(recovery_attempts * min_success_rate),
+        "recovery_target": 1.0,
+        "recovery_exit": "retain_uniform_target_reset_detection_and_outer_feedback",
+        "recovery_failure": "terminal_until_run_is_stopped",
+        "recovery_success": "completed_and_evaluated_including_duplicates",
+        "recovery_detection_clock": "all_attempts_nonoverlapping_windows_predictor_failure_breaks_streak",
+        "previous_state_compatibility": "reject_v1_missing_recovery_history",
     }
 
 
@@ -196,6 +212,15 @@ def _combined(windows: list[Mapping[str, Any]]) -> dict[str, Any]:
     return _summary(result)
 
 
+def _empty_recovery(enabled: bool) -> dict[str, Any]:
+    return {"status": "monitoring" if enabled else "disabled",
+            "consecutive_failures": 0, "window_attempts": 0,
+            "window_failures": 0, "qualifying_windows": 0,
+            "entries": 0, "trigger": None, "prior_target": None,
+            "attempts": 0, "successes": 0, "successful_duplicates": 0,
+            "new_feasible": 0}
+
+
 class ExplorationController:
     """Shared inner entropy feedback and conservative terminal-outcome feedback.
 
@@ -205,16 +230,21 @@ class ExplorationController:
     proposal, including duplicates and failed evaluations, counts as an attempt.
     """
 
-    def __init__(self, initial_target: float = 0.7, adaptive: bool = True) -> None:
+    def __init__(self, initial_target: float = 0.7, adaptive: bool = True,
+                 *, recovery: bool = False) -> None:
         self.initial_target = _number(initial_target, "Initial exploration target", low=0.0, high=1.0)
         if not isinstance(adaptive, bool):
             raise ValueError("Exploration adaptive flag must be boolean")
+        if not isinstance(recovery, bool) or (recovery and not adaptive):
+            raise ValueError("Construction recovery requires adaptive exploration")
         self.adaptive = adaptive
+        self.recovery_enabled = recovery
         self.target = self.initial_target
         self.coefficient = exploration_profile()["coefficient_initial"]
         self.entropy_updates = 0
         self.attempts = 0
         self.completed_attempts = 0
+        self.suppressed_attempts = 0
         self.windows = 0
         self.cooldown_windows = 0
         self.stagnant_windows = 0
@@ -224,7 +254,26 @@ class ExplorationController:
         self._window = _empty_window()
         self._previous_window: dict[str, Any] | None = None
         self._trial: dict[str, Any] | None = None
+        self._recovery = _empty_recovery(recovery)
         self.last_action = "initialized"
+
+    def attempt_allowance(self, requested: int) -> int:
+        """Bound a behavior block at the next possible recovery transition.
+
+        Call this before sampling each wave. Construction outcomes are unknown
+        then, so monitoring conservatively assumes every new attempt may fail.
+        """
+        requested = _integer(requested, "Requested proposal count")
+        state, profile = self._recovery, exploration_profile()
+        if state["status"] == "failed":
+            return 0
+        if state["status"] == "recovering":
+            return min(requested, profile["recovery_attempts"] - state["attempts"])
+        if not self.recovery_enabled:
+            return requested
+        return min(requested,
+                   profile["recovery_consecutive_construction_failures"] - state["consecutive_failures"],
+                   profile["recovery_detection_window_attempts"] - state["window_attempts"])
 
     @property
     def seen_keys(self) -> tuple[str, ...]:
@@ -252,6 +301,7 @@ class ExplorationController:
 
     def diagnostics(self) -> dict[str, Any]:
         previous = self._previous_window or {}
+        recovery = self._recovery
         return {"profile": EXPLORATION_PROFILE, "target": self.target,
                 "coefficient": self.coefficient, "attempts": self.attempts,
                 "unique": len(self._seen), "windows": self.windows,
@@ -265,30 +315,54 @@ class ExplorationController:
                 "mean_quality": previous.get("mean_quality"),
                 "best_quality": self.best_quality,
                 "trial_settle_remaining": (self._trial["settle_remaining"] if self._trial else None),
-                "trial_measured_windows": (len(self._trial["measurements"]) if self._trial else None)}
+                "trial_measured_windows": (len(self._trial["measurements"]) if self._trial else None),
+                "recovery_enabled": self.recovery_enabled,
+                "recovery_status": recovery["status"],
+                "recovery_trigger": recovery["trigger"],
+                "recovery_entries": recovery["entries"],
+                "recovery_attempt_limit": exploration_profile()["recovery_attempts"],
+                "recovery_min_successes": exploration_profile()["recovery_min_successes"],
+                "recovery_attempts": recovery["attempts"],
+                "recovery_successes": recovery["successes"],
+                "recovery_successful_duplicates": recovery["successful_duplicates"],
+                "recovery_new_feasible": recovery["new_feasible"],
+                "recovery_new_feasible_yield": (recovery["new_feasible"] / recovery["attempts"]
+                                                if recovery["attempts"] else 0.0),
+                "recovery_remaining": (exploration_profile()["recovery_attempts"] - recovery["attempts"]
+                                       if recovery["status"] == "recovering" else 0),
+                "construction_failure_streak": recovery["consecutive_failures"],
+                "construction_window_attempts": recovery["window_attempts"],
+                "construction_window_failures": recovery["window_failures"],
+                "construction_qualifying_windows": recovery["qualifying_windows"]}
 
     def observe(self, key: str | None, quality: float | None,
-                feasible: bool | None = True, successful: bool = True) -> dict[str, Any]:
+                feasible: bool | None = True, successful: bool = True,
+                *, construction_failure: bool = False) -> dict[str, Any]:
         """Record a single-proposal collection block."""
         return self.observe_block([{"key": key, "quality": quality,
-                                   "feasible": feasible, "successful": successful}])
+                                   "feasible": feasible, "successful": successful,
+                                   "construction_failure": construction_failure}])
 
     @staticmethod
     def _validate_observation(observation: Mapping[str, Any]) -> dict[str, Any]:
         if not isinstance(observation, Mapping) or set(observation) - {
-            "key", "quality", "feasible", "successful"
+            "key", "quality", "feasible", "successful", "construction_failure"
         } or not {"key", "quality"}.issubset(observation):
             raise ValueError("Exploration observation fields are invalid")
         key, quality = observation["key"], observation["quality"]
         feasible = observation.get("feasible", True)
         successful = observation.get("successful", True)
+        construction_failure = observation.get("construction_failure", False)
         if key is not None and (not isinstance(key, str) or not key):
             raise ValueError("Canonical candidate key must be a nonempty string or None")
         if not isinstance(successful, bool) or (feasible is not None and not isinstance(feasible, bool)):
             raise ValueError("Successful and feasible flags must be boolean (feasible may be None)")
+        if not isinstance(construction_failure, bool) or (construction_failure and successful):
+            raise ValueError("Construction failure must be boolean and cannot be successful")
         if quality is not None:
             quality = _number(quality, "Scientific quality")
-        return {"key": key, "quality": quality, "feasible": feasible, "successful": successful}
+        return {"key": key, "quality": quality, "feasible": feasible,
+                "successful": successful, "construction_failure": construction_failure}
 
     def observe_block(self, observations: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
         """Observe one completed collection block without attributing old samples
@@ -298,8 +372,13 @@ class ExplorationController:
 
         Validate the entire block before mutation. Callers must retain proposal
         order and include evaluation failures, and checkpoint between blocks.
+        Recovery-enabled callers must honor ``attempt_allowance`` before
+        collecting; oversized blocks are rejected atomically.
         """
         observations = [self._validate_observation(item) for item in observations]
+        if len(observations) > self.attempt_allowance(len(observations)):
+            raise ValueError("Exploration block exceeds the next construction recovery boundary")
+        recovering = self._recovery["status"] == "recovering"
         is_new = False
         feasible = successful = None
         new_count = 0
@@ -308,34 +387,100 @@ class ExplorationController:
             feasible, successful = observation["feasible"], observation["successful"]
             is_new = successful and key is not None and key not in self._seen
             self.attempts += 1
-            self._window["attempts"] += 1
-            self._window["successful"] += int(successful)
+            if recovering:
+                self.suppressed_attempts += 1
+                self._recovery["attempts"] += 1
+                self._recovery["successes"] += int(successful)
+                self._recovery["successful_duplicates"] += int(successful and key is not None and not is_new)
+                self._recovery["new_feasible"] += int(is_new and feasible is True)
+            else:
+                self._window["attempts"] += 1
+                self._window["successful"] += int(successful)
+                if self.recovery_enabled:
+                    self._detect_construction_failure(observation["construction_failure"])
             if is_new:
                 new_count += 1
                 self._seen.add(key)
-                self._window["unique"] += 1
+                if not recovering:
+                    self._window["unique"] += 1
                 if feasible is True:
-                    self._window["feasible"] += 1
+                    if not recovering:
+                        self._window["feasible"] += 1
                     if quality is not None:
-                        self._window["qualities"].append(quality)
+                        if not recovering:
+                            self._window["qualities"].append(quality)
                         if self.best_quality is None or quality > self.best_quality:
                             self.best_quality = quality
-                            self._window["improvements"] += 1
-        completed = self._window["attempts"] >= exploration_profile()["window_attempts"]
+                            if not recovering:
+                                self._window["improvements"] += 1
+        recovery_action = self._finish_recovery_block(recovering) if observations else None
+        completed = (recovery_action is None and
+                     self._window["attempts"] >= exploration_profile()["window_attempts"])
         summary = None
-        action = "collecting"
+        action = recovery_action or "collecting"
         if completed:
             summary = _summary(self._window)
             self.windows += 1
             self.completed_attempts += self._window["attempts"]
             action = self._finish_window(summary)
-            self.last_action = action
             self._previous_window = summary
             self._window = _empty_window()
+        if completed or recovery_action is not None:
+            self.last_action = action
         return {**self.diagnostics(), "new": bool(is_new), "feasible": feasible,
                 "successful": successful, "window_completed": completed,
                 "action": action, "window": summary, "new_count": new_count,
                 "attempts_in_block": len(observations)}
+
+    def _detect_construction_failure(self, failed: bool) -> None:
+        state, profile = self._recovery, exploration_profile()
+        state["consecutive_failures"] = state["consecutive_failures"] + 1 if failed else 0
+        state["window_attempts"] += 1
+        state["window_failures"] += int(failed)
+        if state["window_attempts"] == profile["recovery_detection_window_attempts"]:
+            qualifying = state["window_failures"] >= profile["recovery_window_construction_failures"]
+            state["qualifying_windows"] = state["qualifying_windows"] + 1 if qualifying else 0
+            state["window_attempts"] = state["window_failures"] = 0
+
+    def _reset_outer_feedback(self) -> None:
+        # Abandon partial evidence instead of mixing pre/post-recovery policies.
+        # Its attempts remain visible in the global proposal clock.
+        self.suppressed_attempts += self._window["attempts"]
+        self._window = _empty_window()
+        self._previous_window = None
+        self._trial = None
+        self.cooldown_windows = self.stagnant_windows = self.productive_windows = 0
+
+    def _reset_detection(self) -> None:
+        for name in ("consecutive_failures", "window_attempts", "window_failures", "qualifying_windows"):
+            self._recovery[name] = 0
+
+    def _finish_recovery_block(self, recovering: bool) -> str | None:
+        state, profile = self._recovery, exploration_profile()
+        if not self.recovery_enabled:
+            return None
+        if recovering:
+            if state["attempts"] < profile["recovery_attempts"]:
+                return "recovery_collecting"
+            succeeded = state["successes"] >= profile["recovery_min_successes"]
+            state["status"] = "monitoring" if succeeded else "failed"
+            self._reset_detection()
+            self._reset_outer_feedback()
+            return "recovery_succeeded" if succeeded else "recovery_failed"
+        trigger = None
+        if state["consecutive_failures"] >= profile["recovery_consecutive_construction_failures"]:
+            trigger = "consecutive_construction_failures"
+        elif state["qualifying_windows"] >= profile["recovery_qualifying_windows"]:
+            trigger = "dense_construction_failures"
+        if trigger is None:
+            return None
+        state.update(status="recovering", trigger=trigger, prior_target=self.target,
+                     entries=state["entries"] + 1, attempts=0, successes=0,
+                     successful_duplicates=0, new_feasible=0)
+        self.target = profile["recovery_target"]
+        self._reset_detection()
+        self._reset_outer_feedback()
+        return "recovery_started"
 
     def _finish_window(self, summary: dict[str, Any]) -> str:
         profile = exploration_profile()
@@ -392,25 +537,31 @@ class ExplorationController:
     def state_dict(self) -> dict[str, Any]:
         """JSON-compatible full continuation state, including in-flight trials."""
         return deepcopy({"profile": exploration_profile(),
-                         "config": {"initial_target": self.initial_target, "adaptive": self.adaptive},
+                         "config": {"initial_target": self.initial_target, "adaptive": self.adaptive,
+                                    "recovery": self.recovery_enabled},
                          "target": self.target, "coefficient": self.coefficient,
                          "entropy_updates": self.entropy_updates, "attempts": self.attempts,
                          "completed_attempts": self.completed_attempts,
+                         "suppressed_attempts": self.suppressed_attempts,
                          "windows": self.windows, "cooldown_windows": self.cooldown_windows,
                          "stagnant_windows": self.stagnant_windows,
                          "productive_windows": self.productive_windows,
                          "best_quality": self.best_quality, "seen_keys": list(self.seen_keys),
                          "window": self._window, "previous_window": self._previous_window,
-                         "trial": self._trial, "last_action": self.last_action})
+                         "trial": self._trial, "last_action": self.last_action,
+                         "recovery": self._recovery})
 
     def load_state_dict(self, state: Mapping[str, Any]) -> None:
         """Validate all fields before replacing state; reject changed recipes."""
+        if isinstance(state, Mapping) and isinstance(state.get("profile"), Mapping) and state["profile"].get("version") == 1:
+            raise ValueError("Exploration v1 checkpoints cannot resume exactly: construction recovery history is missing")
         if not isinstance(state, Mapping) or set(state) != set(self.state_dict()):
             raise ValueError("Exploration state fields do not match the current schema")
         candidate = deepcopy(dict(state))
         if candidate["profile"] != exploration_profile():
             raise ValueError("Exploration profile does not match this implementation")
-        if candidate["config"] != {"initial_target": self.initial_target, "adaptive": self.adaptive}:
+        if candidate["config"] != {"initial_target": self.initial_target, "adaptive": self.adaptive,
+                                   "recovery": self.recovery_enabled}:
             raise ValueError("Exploration configuration changed on resume")
         profile = exploration_profile()
         candidate["target"] = _number(candidate["target"], "Saved target", low=0.0, high=1.0)
@@ -419,7 +570,7 @@ class ExplorationController:
         candidate["coefficient"] = _number(candidate["coefficient"], "Saved coefficient",
                                              low=profile["coefficient_min"] * (1 - 1e-14),
                                              high=profile["coefficient_max"] * (1 + 1e-14))
-        for name in ("entropy_updates", "attempts", "completed_attempts", "windows", "cooldown_windows",
+        for name in ("entropy_updates", "attempts", "completed_attempts", "suppressed_attempts", "windows", "cooldown_windows",
                      "stagnant_windows", "productive_windows"):
             candidate[name] = _integer(candidate[name], f"Saved {name}")
         if candidate["cooldown_windows"] > profile["cooldown_windows"]:
@@ -429,6 +580,50 @@ class ExplorationController:
         keys = candidate["seen_keys"]
         if not isinstance(keys, list) or any(not isinstance(key, str) or not key for key in keys) or len(set(keys)) != len(keys):
             raise ValueError("Saved canonical candidate ledger is invalid")
+        recovery = candidate["recovery"]
+        if not isinstance(recovery, dict) or set(recovery) != set(_empty_recovery(self.recovery_enabled)):
+            raise ValueError("Saved construction recovery fields are invalid")
+        for name in ("consecutive_failures", "window_attempts", "window_failures", "qualifying_windows",
+                     "entries", "attempts", "successes", "successful_duplicates", "new_feasible"):
+            _integer(recovery[name], f"Saved construction recovery {name}")
+        if (recovery["status"] not in {"disabled", "monitoring", "recovering", "failed"} or
+            recovery["consecutive_failures"] >= profile["recovery_consecutive_construction_failures"] or
+            recovery["window_attempts"] >= profile["recovery_detection_window_attempts"] or
+            recovery["window_failures"] > recovery["window_attempts"] or
+            recovery["qualifying_windows"] >= profile["recovery_qualifying_windows"] or
+            not recovery["new_feasible"] + recovery["successful_duplicates"] <= recovery["successes"] <= recovery["attempts"] <= profile["recovery_attempts"]):
+            raise ValueError("Saved construction recovery counters are inconsistent")
+        if not self.recovery_enabled:
+            if recovery != _empty_recovery(False) or candidate["suppressed_attempts"] != 0:
+                raise ValueError("Disabled construction recovery has saved activity")
+        elif recovery["status"] == "disabled":
+            raise ValueError("Enabled construction recovery cannot be disabled in saved state")
+        if recovery["entries"] == 0:
+            if (recovery["trigger"] is not None or recovery["prior_target"] is not None or
+                recovery["attempts"] != 0 or recovery["status"] in {"recovering", "failed"} or
+                candidate["suppressed_attempts"] != 0):
+                raise ValueError("Saved construction recovery started without an entry")
+        else:
+            if recovery["trigger"] not in {"consecutive_construction_failures", "dense_construction_failures"}:
+                raise ValueError("Saved construction recovery trigger is invalid")
+            _number(recovery["prior_target"], "Saved pre-recovery target", low=0.0, high=1.0)
+            if candidate["suppressed_attempts"] < (recovery["entries"] - 1) * profile["recovery_attempts"] + recovery["attempts"] + recovery["entries"]:
+                raise ValueError("Saved construction recovery proposal clock is inconsistent")
+            if recovery["status"] == "recovering":
+                valid_result = recovery["attempts"] < profile["recovery_attempts"]
+            else:
+                enough = recovery["successes"] >= profile["recovery_min_successes"]
+                valid_result = (recovery["attempts"] == profile["recovery_attempts"] and
+                                ((recovery["status"] == "monitoring" and enough) or
+                                 (recovery["status"] == "failed" and not enough)))
+            if not valid_result:
+                raise ValueError("Saved construction recovery result is inconsistent")
+        if recovery["status"] in {"recovering", "failed"}:
+            if (candidate["target"] != profile["recovery_target"] or
+                any(recovery[name] for name in ("consecutive_failures", "window_attempts", "window_failures", "qualifying_windows")) or
+                candidate["trial"] is not None or candidate["previous_window"] is not None or
+                any(candidate[name] for name in ("cooldown_windows", "stagnant_windows", "productive_windows"))):
+                raise ValueError("Saved construction recovery did not reset ordinary feedback")
 
         def window(value: Any, *, complete: bool) -> dict[str, Any]:
             expected = set(_empty_window())
@@ -452,16 +647,20 @@ class ExplorationController:
 
         partial = window(candidate["window"], complete=False)
         if (partial["attempts"] >= profile["window_attempts"] or
-            candidate["attempts"] != candidate["completed_attempts"] + partial["attempts"] or
+            candidate["attempts"] != candidate["completed_attempts"] + candidate["suppressed_attempts"] + partial["attempts"] or
             candidate["completed_attempts"] < candidate["windows"] * profile["window_attempts"] or
             (candidate["windows"] == 0 and candidate["completed_attempts"] != 0)):
             raise ValueError("Saved exploration proposal clock is inconsistent")
+        if recovery["status"] in {"recovering", "failed"} and partial["attempts"]:
+            raise ValueError("Saved construction recovery contains ordinary window evidence")
         previous = candidate["previous_window"]
         if previous is not None:
             window(previous, complete=True)
             if previous["attempts"] < profile["window_attempts"]:
                 raise ValueError("Saved previous window has wrong length")
-        if (previous is None) != (candidate["windows"] == 0):
+        if (previous is not None and candidate["windows"] == 0) or (
+            previous is None and (candidate["productive_windows"] != 0 or
+                                  (candidate["windows"] > 0 and recovery["entries"] == 0))):
             raise ValueError("Saved exploration previous window is missing or premature")
         trial = candidate["trial"]
         if trial is not None:
@@ -487,10 +686,11 @@ class ExplorationController:
                 raise ValueError("Saved exploration trial measured before settling")
         if not isinstance(candidate["last_action"], str):
             raise ValueError("Saved exploration action must be a string")
-        for name in ("target", "coefficient", "entropy_updates", "attempts", "completed_attempts", "windows",
+        for name in ("target", "coefficient", "entropy_updates", "attempts", "completed_attempts", "suppressed_attempts", "windows",
                      "cooldown_windows", "stagnant_windows", "productive_windows", "best_quality", "last_action"):
             setattr(self, name, candidate[name])
         self._seen = set(keys)
         self._window = partial
         self._previous_window = previous
         self._trial = trial
+        self._recovery = recovery

@@ -189,7 +189,8 @@ class JobRunner:
         if ledger_path.exists():
             old_ledger = read_json(ledger_path)
             recover_terminal = old_ledger.get("status") in {
-                "COMPLETED", "INFEASIBLE_EFFICIENCY", "INFEASIBLE_NUMERICAL"}
+                "COMPLETED", "INFEASIBLE_EFFICIENCY", "INFEASIBLE_NUMERICAL",
+                "INFEASIBLE_CONSTRUCTION_RECOVERY"}
             if recover_terminal and previous and (
                     previous.get("execution_failure")
                     or (old_ledger.get("status") == "COMPLETED" and (
@@ -377,7 +378,8 @@ class JobRunner:
                           error=str(execution_error))
         elif interrupted:
             scored.update(status="INTERRUPTED", eligible_for_selection=False, score=-1.0)
-        elif returncode and scored.get("status") not in ("INFEASIBLE_EFFICIENCY", "INFEASIBLE_NUMERICAL"):
+        elif returncode and scored.get("status") not in (
+                "INFEASIBLE_EFFICIENCY", "INFEASIBLE_NUMERICAL", "INFEASIBLE_CONSTRUCTION_RECOVERY"):
             scored.update(status="SYSTEM_ERROR", eligible_for_selection=False, score=-1.0)
         paths = checkpoint_files(directory) if phase == "train" else {}
         if phase == "train" and scored.get("eligible_for_selection"):
@@ -424,7 +426,7 @@ class JobRunner:
         if payload.get("execution_error") is not None:
             error = payload["execution_error"]
             settled = returncode == 0 or ledger.get("status") in {
-                "INFEASIBLE_EFFICIENCY", "INFEASIBLE_NUMERICAL"}
+                "INFEASIBLE_EFFICIENCY", "INFEASIBLE_NUMERICAL", "INFEASIBLE_CONSTRUCTION_RECOVERY"}
             field = ("coordinator_interruption" if isinstance(error, KeyboardInterrupt)
                      and payload["interrupted"] and settled else "execution_failure")
             result[field] = {"type": type(error).__name__, "message": str(error)}

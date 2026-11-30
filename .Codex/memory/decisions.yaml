@@ -748,3 +748,29 @@
   - seed-repetition
   - configuration-contracts
   - process-isolation
+
+- id: decision-step3-construction-recovery-001
+  date: '2026-11-30'
+  expires: '2027-05-30'
+  title: Keep bounded construction recovery in the versioned shared DQN profile
+  choice: >-
+    adaptive_entropy_v2 enables recovery only for adaptive DQN online training.
+    Trigger at 64 consecutive construction failures or 58 failures in each of two
+    phase-aligned nonoverlapping 64-attempt windows. Keep target 1 for 128 fresh
+    attempts, reuse min_success_rate 0.5 for exit, and report new feasible yield
+    independently of evaluated duplicate successes. Persist exact detection and
+    recovery state; failed recovery stops terminally without resetting learner,
+    replay, normalization or candidate archive. Existing global budgets win.
+  alternatives_considered:
+  - Increasing the old retry cap to 100,000 delays action without changing sampling.
+  - Adding epsilon or reward penalties changes a separate protocol unnecessarily.
+  - Reconstructing missing v1 history would falsely claim exact continuation.
+  trade_off: >-
+    v1 exact resume is rejected. Uniform legal actions do not guarantee completed
+    feasible constructions. Archived fixed-window detection fires at attempt 576,
+    well before the late 64-failure streak at 10,180; the shared thresholds need
+    paired development and held-out seed/scenario validation before freezing.
+    PG and frozen generation do not enable this recovery mechanism.
+  files: [src/rl_matdesign/exploration.py, src/rl_matdesign/training.py,
+    docs/step3_construction_recovery.md]
+  tags: [exploration, bounded-recovery, exact-resume, shared-thresholds]
