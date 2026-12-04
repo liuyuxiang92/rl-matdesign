@@ -92,7 +92,7 @@ def _main(args) -> int:
             manifest = read_json(Path(args.out) / "manifest.json")
             state = read_json(Path(args.out) / "state.json")
             plan = load_plan(manifest["plan"]["source_path"], method=manifest["plan"]["method"])
-            campaign = Campaign(plan, args.out, phases=budget_phases(state["requested_stage"]))
+            campaign = Campaign(plan, args.out, phases=("train",) if plan.get("workflow") == "joint_search" else budget_phases(state["requested_stage"]))
             # Validate the original plan and manifest before changing execution-only options.
             if args.parallel_jobs is not None:
                 campaign.parallel_jobs = args.parallel_jobs
@@ -120,6 +120,10 @@ def _main(args) -> int:
         plan = load_plan(args.hpo_config, method=args.method)
         from .domain import design_space_info, minimum_training_budget
         from .budget_search import budget_grid, budget_schedule
+        if plan.get("workflow") == "joint_search":
+            if args.stage not in ("all", "training", "search", "train-search"):
+                raise CampaignError("joint_search only supports the joint training search")
+            args.stage = "train-search"
         phases = budget_phases(args.stage)
         domain = design_space_info(plan, phases=phases)
         minimum = minimum_training_budget(plan, domain)

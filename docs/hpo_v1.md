@@ -343,3 +343,60 @@ rl-matdesign hpo run --hpo-config configs/hpo/v1/dummy_a2c.yaml --out runs/hpo_s
 dummy 配置使用小范围、小预算验证软件契约；贪心等配置可能因重复而被效率门槛正常拒绝。软件测试通过不代表真实材料目标已达成，也不能代替 GlassNet 验证。
 
 新版完整回归、三个算法的实际流程及恢复验证见 [精简接口验证记录](hpo_v2_validation.md)。
+
+## Joint search directly from YAML ranges
+
+Set `workflow: joint_search` in a simplified HPO YAML to run joint Optuna search
+at one fixed training budget, followed by independent-seed validation of up to
+three distinct feasible finalists. This mode skips range diagnosis, budget
+calibration/revisions and generation tuning. Full HPO remains the default.
+
+Save the following example as `joint.yaml` at the checkout root. It uses the
+included dummy scenario. Set the scenario path, threshold, quality scale, and
+budget to match your experiment.
+
+```yaml
+workflow: joint_search
+base_config: configs/hpo/scenarios/dummy.yaml
+method: a2c
+evaluation: {threshold: 0.5, quality_scale: 1.0, score_tolerance: 0.0}
+training:
+  repeats: 3
+  budget: {unique: 64}
+  parameter_ranges:
+    pg_lr_actor: {type: float, low: 0.00001, high: 0.001, log: true}
+    pg_lr_critic: {type: float, low: 0.00001, high: 0.001, log: true}
+  search: {trials_per_round: 30, startup_random_trials: 10}
+```
+
+```sh
+python -m rl_matdesign.hpo plan --hpo-config joint.yaml
+python -m rl_matdesign.hpo run --hpo-config joint.yaml --out runs/joint-demo
+python -m rl_matdesign.hpo resume --out runs/joint-demo
+```
+
+- `training.parameter_ranges` must be nonempty. Exactly these supported active
+  parameters are searched together; no profile dimensions or range expansion are
+  added. Unlisted settings retain their scenario values/defaults.
+- `training.budget.unique` is one positive integer unique-candidate budget, shared
+  by search and validation runs. Existing efficiency and learning-feasibility
+  checks still apply; this is not an attempt cap.
+- `training.search.trials_per_round` is the total trial count in this single round;
+  `startup_random_trials` controls random startup before TPE. `max_rounds` and
+  budget min/max fields are rejected as inactive.
+- `training.repeats` controls both search and independent validation seed counts.
+  Seeds derive reproducibly from `random_seed`.
+- `evaluation.quality_scale` must be positive in objective units (reward units
+  when `evaluation.metric: reward`). It fixes the sigmoid HPO scoring scale about
+  `evaluation.threshold`, avoiding a hidden reference-calibration experiment.
+  Choose a meaningful scale and keep it consistent across comparisons. This does
+  not change the RL reward; scenario-requested reward calibration/preparation
+  still occurs within ordinary training jobs and is accounted for.
+- `generation` is rejected as inactive. Explicit `--stage all`, `training`,
+  `search`, or `train-search` all run only this joint-search workflow; other stages
+  are rejected. No stage flag is needed.
+
+Existing result files and resume/artifact checks are retained. No completed range
+or budget-stage records are fabricated. Failed trials cannot win. The selected
+result reports `FIXED_BUDGET_NOT_ASSESSED`, explicitly making no convergence
+claim. `best_training.yaml` is a selection summary, not a standalone scenario.

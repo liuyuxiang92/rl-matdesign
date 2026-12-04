@@ -52,6 +52,8 @@ def minimum_training_budget(plan: dict, domain: dict) -> int:
     cfg, space = plan["base_config_data"], plan["search_space"]
 
     def largest(name):
+        if name not in space:
+            return cfg[name]
         spec = space[name]
         return max(spec["choices"]) if spec["type"] == "categorical" else spec["high"]
     if plan["method"] == "a2c":
@@ -63,8 +65,13 @@ def minimum_training_budget(plan: dict, domain: dict) -> int:
     minimum = math.ceil(batch / max(1, domain.get("episode_steps", 1))) + 1
     if plan["method"] == "dqn-bootstrap":
         freq = largest("dqn_target_update_freq")
-        warm_fraction = largest("warmup_budget_fraction")
-        minimum = max(minimum, math.ceil((freq + 1) / (1 - warm_fraction)))
+        if "warmup_budget_fraction" in space:
+            warm_fraction = largest("warmup_budget_fraction")
+            minimum = max(minimum, math.ceil((freq + 1) / (1 - warm_fraction)))
+        else:
+            minimum = max(minimum, cfg["dqn_warmup_eps"] + freq + 1)
+    if plan["method"] != "a2c" and "warmup_budget_fraction" not in space:
+        minimum = max(minimum, cfg["dqn_warmup_eps"] + 1)
     return minimum
 
 
@@ -88,7 +95,7 @@ def training_budget_preflight(plan: dict, parameters: dict, budget: int, domain:
     result = {"eligible": True, "required_budget": required, "reason": None}
     if plan["method"] != "a2c":
         capacity = plan["base_config_data"]["dqn_buffer_size"]
-        batch = values["dqn_batch_size"]
+        batch = values.get("dqn_batch_size", plan["base_config_data"]["dqn_batch_size"])
         if batch > capacity:
             result.update(eligible=False, required_budget=None, failure_kind="replay_capacity",
                           reason=f"dqn_batch_size={batch} exceeds fixed dqn_buffer_size={capacity}; "

@@ -17,7 +17,7 @@ from .algorithm_profiles import METHODS, get_profile, validate_search_space
 from .spec import (_GEN_WEIGHTS, _TRAIN_WEIGHTS, _efficiency, _integer, _mapping,
                    _number, _resolve_asset_paths, _weights)
 
-_PUBLIC_KEYS = {"base_config", "method", "random_seed", "parallel_jobs", "evaluation", "training", "generation"}
+_PUBLIC_KEYS = {"base_config", "method", "workflow", "random_seed", "parallel_jobs", "evaluation", "training", "generation"}
 # Fixed protocol rules, intentionally absent from the user-facing YAML schema.
 _BUDGET_FACTOR = 2.0
 _RANGE_MAX_EXTRA_VALUES_PER_DIRECTION = 2
@@ -111,6 +111,12 @@ def _seed_schedule(master, repeats):
 
 def load_simplified_plan(path: Path, value, method=None) -> dict:
     raw = _mapping(value, "HPO configuration", _PUBLIC_KEYS)
+    workflow = raw.get("workflow", "full")
+    if workflow not in ("full", "joint_search"):
+        raise ConfigError("workflow must be full or joint_search")
+    joint = workflow == "joint_search"
+    if joint and "generation" in raw:
+        raise ConfigError("generation is inactive for joint_search")
     authored_method = raw.get("method")
     if method is not None and authored_method is not None and method != authored_method:
         raise ConfigError(f"CLI method {method!r} conflicts with YAML method {authored_method!r}")
@@ -128,10 +134,13 @@ def load_simplified_plan(path: Path, value, method=None) -> dict:
         raise ConfigError("random_seed must be < 2**32")
 
     evaluation = _mapping(raw.get("evaluation", {}), "evaluation",
-                          {"metric", "threshold", "best_fraction", "score_tolerance", "max_attempts_per_unique"})
+                          {"metric", "threshold", "best_fraction", "score_tolerance", "max_attempts_per_unique", "quality_scale"})
     threshold = _number(evaluation.get("threshold"), "evaluation.threshold")
     tolerance = _number(evaluation.get("score_tolerance", .01), "evaluation.score_tolerance", 0)
     objective = infer_objective(base, threshold, evaluation.get("metric", "property"))
+    if joint or "quality_scale" in evaluation:
+        objective["normalization"] = {"kind": "sigmoid", "scale": _number(
+            evaluation.get("quality_scale"), "evaluation.quality_scale", 0, exclusive=True)}
     training = _mapping(raw.get("training", {}), "training",
                         {"repeats", "parameter_ranges", "score_weights", "budget", "search"})
     parameter = selected_generation_parameter(base)
@@ -144,9 +153,13 @@ def load_simplified_plan(path: Path, value, method=None) -> dict:
     overrides = training.get("parameter_ranges", {})
     if not isinstance(overrides, Mapping):
         raise ConfigError("training.parameter_ranges must be a mapping")
-    space = validate_search_space(method, {**profile["search_space"], **overrides},
+    if joint and not overrides:
+        raise ConfigError("joint_search requires nonempty training.parameter_ranges")
+    space = validate_search_space(method, overrides if joint else {**profile["search_space"], **overrides},
                                   exploration_adaptive=base["exploration_adaptive"])
     search = _mapping(training.get("search", {}), "training.search", {"max_rounds", "trials_per_round", "startup_random_trials"})
+    if joint and "max_rounds" in search:
+        raise ConfigError("training.search.max_rounds is inactive for joint_search")
     rounds = _integer(search.get("max_rounds", 3), "training.search.max_rounds", 1)
     trials = _integer(search.get("trials_per_round", 30), "training.search.trials_per_round", 1)
     startup = _integer(search.get("startup_random_trials", 10), "training.search.startup_random_trials", 0)
@@ -165,7 +178,13 @@ def load_simplified_plan(path: Path, value, method=None) -> dict:
                          for value in generation_values]
     if len(set(generation_values)) != len(generation_values):
         raise ConfigError(f"generation.{values_key} must contain distinct values")
-    train_budget = _phase_budget(training.get("budget", {}), "training.budget")
+    if joint:
+        fixed = _mapping(training.get("budget", {}), "training.budget", {"unique"})
+        amount = _integer(fixed.get("unique"), "training.budget.unique", 1)
+        train_budget = {"mode": "absolute_unique", "factor": 2.,
+                        "min_unique": amount, "initial_unique": amount, "max_unique": amount}
+    else:
+        train_budget = _phase_budget(training.get("budget", {}), "training.budget")
     gen_budget = _phase_budget(generation.get("budget", {}), "generation.budget")
     budget_mode = train_budget["mode"] if train_budget["mode"] == gen_budget["mode"] else "per_phase"
     training_search = {"trials": trials, "startup_random_trials": startup,
@@ -175,7 +194,7 @@ def load_simplified_plan(path: Path, value, method=None) -> dict:
                        "max_budget_revisions": rounds - 1,
                        "additional_trials_per_revision": trials, "additional_random_trials": startup}
     return {
-        "protocol": "hpo_v2", "method": method, "parameter_profile": f"builtin:{method}",
+        "protocol": "hpo_v2", **({"workflow": workflow} if joint else {}), "method": method, "parameter_profile": f"builtin:{method}",
         "base_config": str(base_path), "base_config_dir": str(base_path.parent),
         "base_config_raw": base_raw, "base_config_data": base, "source_path": str(path),
         "random_seed": master, "seed_schedule": schedule,

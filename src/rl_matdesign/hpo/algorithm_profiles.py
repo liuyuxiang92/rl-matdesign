@@ -160,10 +160,11 @@ def resolve_parameters(plan: Mapping, params: Mapping, budget: int) -> dict:
         "train_count_duplicates": False,
         "num_gen_eps": 0,
     })
-    if not exploration_adaptive:
+    if not exploration_adaptive and plan.get("workflow") != "joint_search":
         overrides["pg_repeat_penalty_coef"] = 0.0
     if method != "a2c":
-        warmup = max(1, round(values["warmup_budget_fraction"] * budget))
+        warmup = (max(1, round(values["warmup_budget_fraction"] * budget))
+                  if "warmup_budget_fraction" in values else base["dqn_warmup_eps"])
         if warmup >= budget:
             raise ConfigError("budget must leave at least one online DQN candidate after warmup")
         overrides.update({
@@ -172,7 +173,7 @@ def resolve_parameters(plan: Mapping, params: Mapping, budget: int) -> dict:
             "dqn_num_train_eps": budget - warmup,
             "dqn_grad_steps_per_ep": base.get("dqn_grad_steps_per_ep", PARAMETERS["dqn_grad_steps_per_ep"].default),
         })
-        if not exploration_adaptive:
+        if not exploration_adaptive and "epsilon_anneal_budget_ratio" in values:
             overrides["dqn_eps_anneal_eps"] = max(1, round(values["epsilon_anneal_budget_ratio"] * (budget - warmup)))
     else:
         # The common runtime validates dormant DQN totals too. Zeroing these

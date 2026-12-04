@@ -81,6 +81,8 @@ def unique_parameters(values) -> list[dict]:
 
 class Campaign:
     def __init__(self, plan: dict, out: str | Path, *, runner=None, domain=None, phases=None):
+        if plan.get("workflow") == "joint_search":
+            phases = ("train",)
         self.plan = copy.deepcopy(plan)
         self.out = Path(out).resolve()
         self.domain = domain if domain is not None else (
@@ -365,7 +367,37 @@ class Campaign:
                 study.tell(number, result["score"] if result["eligible_for_selection"] else -1.)
         return [read_json(path) for path in sorted(results_dir.glob("trial_*.json"))]
 
+    def run_joint_search(self):
+        budget = self.grids("train")[0][0]
+        settings = self.plan["training_search"]
+        measured = self.train_study(budget, "joint", settings["trials"], settings["startup_random_trials"])
+        distinct = {}
+        for row in rank_results(measured, self.plan):
+            distinct.setdefault(row["parameter_id"], row)
+        finalists = list(distinct.values())[:settings["finalists"]]
+        studies = [{"budget": budget, "results": measured}]
+        if not finalists:
+            return {"status": "NO_FEASIBLE_CONFIGURATION", "studies": studies}
+        validated = self.evaluate_many([dict(parameters=row["parameters"], budget=budget,
+            seeds=settings["validation_seeds"]) for row in finalists])
+        ranked = rank_results(validated, self.plan)
+        if not ranked:
+            return {"status": "NO_FEASIBLE_CONFIGURATION", "studies": studies, "results": validated}
+        selected = ranked[0]
+        selection = {"selected": selected, "selected_budget": budget,
+                     "convergence_status": "FIXED_BUDGET_NOT_ASSESSED"}
+        models = selected["seed_results"]
+        (self.out / "best_training.yaml").write_text(yaml.safe_dump({
+            "method": self.plan["method"], "train_budget": budget,
+            "parameters": selected["parameters"],
+            "convergence_status": selection["convergence_status"]}, sort_keys=False))
+        atomic_json(self.out / "frozen_models.json", models)
+        return {"status": "COMPLETED", "selection": selection, "studies": studies,
+                "results": validated, "models": models, "budget_revisions": 0}
+
     def run_train_search(self):
+        if self.plan.get("workflow") == "joint_search":
+            return self.run_joint_search()
         initial = read_json(self.stage_path("train-budget"))
         budget = initial["selection"]["selected_budget"]
         settings = self.plan["training_search"]
@@ -549,13 +581,16 @@ class Campaign:
     def run(self, scope="all"):
         if scope not in SCOPES:
             raise CampaignError(f"Unknown stage {scope}")
+        joint = self.plan.get("workflow") == "joint_search"
+        if joint and scope not in ("all", "training", "search", "train-search"):
+            raise CampaignError("joint_search only supports the joint training search")
         self.record_source_upgrade()
         state = {"requested_stage": scope, "status": "RUNNING", "completed_stages": []}
         atomic_json(self.out / "state.json", state)
         try:
-            for stage in SCOPES[scope]:
+            for stage in (("train-search",) if joint else SCOPES[scope]):
                 index = STAGES.index(stage)
-                if index:
+                if index and not joint:
                     predecessor = self.stage_path(STAGES[index - 1])
                     if not predecessor.exists() or read_json(predecessor).get("status") != "COMPLETED":
                         raise CampaignError(f"Stage {stage} requires completed {STAGES[index - 1]}; "
