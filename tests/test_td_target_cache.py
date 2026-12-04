@@ -87,3 +87,39 @@ def test_cached_gradient_updates_equal_uncached_with_target_copies():
             for target,net in zip(targets, [qnet,other]):
                 target.load_state_dict(net.state_dict())
             cache.clear()
+
+
+def test_batched_targets_keep_ragged_action_sets_separate(monkeypatch):
+    from rl_matdesign import training
+
+    model, scaler, elems, row = fixtures()
+    device = torch.device("cpu")
+    alphabet = ["0.5", "1.0"]
+    groups = [[(1, 1)], [(0, 0), (0, 1), (1, 1), (1, 0)]]
+    batch = [{**row, "next_allowed_idx": group, "reward": float(i)}
+             for i, group in enumerate(groups)]
+    batch += [{**batch[1], "reward": -3.}, {**row, "done": True},
+              {**row, "next_allowed_idx": []}]
+    expected = []
+    for r in batch:
+        reward = r["reward"]
+        if not r["done"] and r["next_allowed_idx"]:
+            candidates = []
+            for element, amount in r["next_allowed_idx"]:
+                inputs = [scaler.transform(r["s_mat_next_raw"][None]), r["s_step_next"][None],
+                          elems[element][None], [[float(alphabet[amount])]]]
+                candidates.append(model(*(torch.as_tensor(x, dtype=torch.float32)
+                                          for x in inputs)).item())
+            reward += .9 * max(candidates)
+        expected.append(reward)
+
+    # One state spans a chunk boundary. A duplicate uses its own immediate reward.
+    monkeypatch.setattr(training, "_TD_ACTION_CHUNK", 3)
+    cache = TDTargetCache()
+    calls = []
+    hook = model.register_forward_hook(lambda _, args, output: calls.append(len(output)))
+    for _ in range(2):
+        got = training._compute_td_targets(batch, model, scaler, elems, alphabet, device, .9, cache)
+        np.testing.assert_allclose(got, expected, rtol=1e-6, atol=1e-7)
+    hook.remove()
+    assert calls == [3, 2]

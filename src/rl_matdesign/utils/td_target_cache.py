@@ -1,8 +1,8 @@
 """Bounded memoization of scalar, deterministic DQN target evaluations.
 
 One cache belongs to one fixed target network, scaler and action encoding.
-Clear it immediately after copying new weights into that network. This keeps
-the original per-state forward shape and floating-point evaluation unchanged.
+Clear it immediately after copying new weights into that network so cached
+maxima are never reused across target-network versions.
 The cache is only an optimization; it is deliberately not checkpoint state.
 """
 from __future__ import annotations

@@ -559,42 +559,64 @@ def _augment_episode_in_buffer(
             env.reward_fn = saved_reward_fn
 
 
-def _compute_td_target(
-    row: dict,
-    target_net: torch.nn.Module,
-    s_mat_scaler: StandardScaler,
-    elem_feats_scaled: np.ndarray,
-    action_values: List[str],
-    device: torch.device,
-    gamma: float,
-    target_cache=None,
-) -> float:
-    """TD target for one buffer row: r if done, else r + γ·max_a' Q_target(s', a')."""
-    if row["done"] or not row["next_allowed_idx"]:
-        return float(row["reward"])
-    cache_key = target_cache.key(row) if target_cache is not None else None
-    if target_cache is not None:
-        cached = target_cache.get(cache_key)
-        if cached is not None:
-            return float(row["reward"]) + gamma * cached
-    next_idxs = row["next_allowed_idx"]
-    n = len(next_idxs)
-    ns_mat = s_mat_scaler.transform(row["s_mat_next_raw"].reshape(1, -1))[0]
-    a_e = np.asarray([elem_feats_scaled[ei] for ei, _ in next_idxs], dtype=float)
-    a_c = value_features(action_values, [fi for _, fi in next_idxs])
-    ns_mat_b = np.repeat(ns_mat.reshape(1, -1), n, axis=0)
-    ns_step_b = np.repeat(row["s_step_next"].reshape(1, -1), n, axis=0)
-    with torch.no_grad():
-        q_next = target_net(
-            torch.tensor(ns_mat_b,  dtype=torch.float32, device=device),
-            torch.tensor(ns_step_b, dtype=torch.float32, device=device),
-            torch.tensor(a_e,       dtype=torch.float32, device=device),
-            torch.tensor(a_c,       dtype=torch.float32, device=device),
-        ).reshape(-1)
-    max_q = float(q_next.max().item())
-    if target_cache is not None:
-        target_cache.put(cache_key, max_q)
-    return float(row["reward"]) + gamma * max_q
+# Bound forward-pass memory even when a replay row has many legal actions.
+_TD_ACTION_CHUNK = 4096
+
+
+@torch.no_grad()
+def _max_next_q(rows, target_net, scaler, elem_feats_scaled, action_values, device):
+    """Evaluate legal actions in chunks, then reduce within each successor state."""
+    states = scaler.transform(np.stack([r["s_mat_next_raw"] for r in rows]))
+    steps = np.stack([r["s_step_next"] for r in rows])
+    allowed = [r["next_allowed_idx"] for r in rows]
+    counts = np.array([len(actions) for actions in allowed])
+    owners = np.repeat(np.arange(len(rows)), counts)
+    actions = np.concatenate(allowed)
+    values = []
+    for start in range(0, len(actions), _TD_ACTION_CHUNK):
+        chunk = slice(start, start + _TD_ACTION_CHUNK)
+        owner = owners[chunk]
+        elements, amounts = actions[chunk].T
+        inputs = (states[owner], steps[owner], elem_feats_scaled[elements],
+                  value_features(action_values, amounts))
+        q = target_net(*(torch.as_tensor(x, dtype=torch.float32, device=device) for x in inputs))
+        values.append(q.reshape(-1).cpu().numpy())
+    offsets = np.cumsum(counts) - counts
+    return np.maximum.reduceat(np.concatenate(values), offsets).tolist()
+
+
+def _compute_td_targets(batch, target_net, s_mat_scaler, elem_feats_scaled,
+                        action_values, device, gamma, target_cache=None):
+    """Compute raw TD targets in replay order. Cache only the successor value."""
+    targets = [float(row["reward"]) for row in batch]
+    pending = {}
+    for i, row in enumerate(batch):
+        if row["done"] or not row["next_allowed_idx"]:
+            continue
+        key = i
+        if target_cache is not None:
+            key = target_cache.key(row)
+            cached = target_cache.get(key)
+            if cached is not None:
+                targets[i] += gamma * cached
+                continue
+        pending.setdefault(key, []).append(i)
+
+    if pending:
+        rows = [batch[indices[0]] for indices in pending.values()]
+        maxima = _max_next_q(rows, target_net, s_mat_scaler, elem_feats_scaled, action_values, device)
+        for (key, indices), max_q in zip(pending.items(), maxima):
+            if target_cache is not None:
+                target_cache.put(key, max_q)
+            for i in indices:
+                targets[i] += gamma * max_q
+    return targets
+
+
+def _compute_td_target(row, target_net, s_mat_scaler, elem_feats_scaled, action_values,
+                       device, gamma, target_cache=None):
+    return _compute_td_targets([row], target_net, s_mat_scaler, elem_feats_scaled,
+                               action_values, device, gamma, target_cache)[0]
 
 
 def _dqn_loss_terms(
@@ -623,11 +645,8 @@ def _dqn_loss_terms(
     elif target_mode == "mc":
         y = [float(r["mc_return"]) for r in batch]
     else:
-        y = [
-            _compute_td_target(r, target_net, s_mat_scaler, elem_feats_scaled,
-                               action_values, device, gamma, target_cache=target_cache)
-            for r in batch
-        ]
+        y = _compute_td_targets(batch, target_net, s_mat_scaler, elem_feats_scaled,
+                                action_values, device, gamma, target_cache)
     s_mat_b  = torch.tensor(
         s_mat_scaler.transform(np.asarray([r["s_mat_raw"] for r in batch], dtype=float)),
         dtype=torch.float32, device=device,

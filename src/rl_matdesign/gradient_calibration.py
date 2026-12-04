@@ -90,7 +90,7 @@ def write_gradient_report(checkpoint_cfg, report):
 
 def calibrate_dqn_gradients(*, qnet, target_net, episodes, scaler, elem_feats_scaled,
                             action_values, loss_fn, device, gamma, target_mode):
-    from .training import _path_to_rows, _compute_td_target, _dqn_loss_terms
+    from .training import _path_to_rows, _compute_td_targets, _dqn_loss_terms
 
     started = time.perf_counter()
     episodes = _pilot(episodes)
@@ -98,10 +98,11 @@ def calibrate_dqn_gradients(*, qnet, target_net, episodes, scaler, elem_feats_sc
         probe = copy.deepcopy(qnet)
         target_probe = copy.deepcopy(target_net) if target_net is not None else None
         groups = [_path_to_rows(ep.path, action_values, gamma) for ep in episodes]
-        targets = [[float(row["mc_return"]) if target_mode == "mc" else
-                    _compute_td_target(row, target_probe, scaler, elem_feats_scaled,
-                                       action_values, device, gamma)
-                    for row in rows] for rows in groups]
+        if target_mode == "mc":
+            targets = [[float(row["mc_return"]) for row in rows] for rows in groups]
+        else:
+            targets = [_compute_td_targets(rows, target_probe, scaler, elem_feats_scaled,
+                                           action_values, device, gamma) for rows in groups]
         flat_targets = [value for group in targets for value in group]
         _validate_targets(flat_targets)
         _update_probe_coordinates(probe, flat_targets, device)
