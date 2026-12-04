@@ -1,4 +1,4 @@
-"""HPO keeps one resumable checkpoint without changing paid samples or training."""
+"""Training keeps one resumable checkpoint without changing samples or updates."""
 from __future__ import annotations
 
 import json
@@ -22,8 +22,8 @@ _ROOT = Path(__file__).resolve().parents[1]
 
 def _run_recorded(config, out, *, interrupt=False, resume=False):
     # Interrupt only after a real, synchronized checkpoint has been committed.
-    # Keep the original budget/archive intact: copying a checkpoint alone would
-    # erase paid evaluations and would not exercise actual HPO continuation.
+    # Keep original run state intact: copying only a checkpoint would erase
+    # paid evaluations in HPO mode and would not exercise actual continuation.
     wrapper = textwrap.dedent("""
         import json
         from pathlib import Path
@@ -33,16 +33,15 @@ def _run_recorded(config, out, *, interrupt=False, resume=False):
         from rl_matdesign import experiment, training
         save = training._save_checkpoint
         def record_save(path, data, numbered_path=None):
-            save(path, data, numbered_path=numbered_path)
-            if data.get('hpo_state') is None:
-                return
+            measurements = save(path, data, numbered_path=numbered_path)
             with (Path(path).parent / 'checkpoint_events.jsonl').open('a') as stream:
                 stream.write(json.dumps({
                     'numbered_path': numbered_path,
-                    'budget': data['hpo_state']['budget'],
+                    'budget': (data.get('hpo_state') or {}).get('budget'),
                 }) + '\\n')
             if interrupt:
                 raise SystemExit(73)
+            return measurements
         training._save_checkpoint = record_save
         experiment.main()
     """)
@@ -79,13 +78,15 @@ def _assert_nested_equal(left, right):
 @pytest.mark.parametrize("method,target", [
     ("a2c", "bootstrap"), ("dqn", "mc"), ("dqn", "bootstrap"),
 ])
-def test_hpo_latest_checkpoint_retains_exact_resume(tmp_path, method, target):
+@pytest.mark.parametrize("recording", [False, True], ids=["ordinary", "hpo"])
+def test_latest_checkpoint_retains_exact_resume(tmp_path, method, target, recording):
     config = _config()
     config.update(method=method, dqn_target_mode=target, exploration_adaptive=True,
                   dqn_warmup_eps=2, dqn_batch_size=1, exploration_target=1., pg_warmup_eps=2,
                   pg_batch_eps=1, train_count_duplicates=False, train_budget=6,
-                  hpo_recording=True, hpo_phase="train", hpo_target_unique=6,
-                  hpo_ratio_limit=20., num_gen_eps=0)
+                  hpo_recording=recording, num_gen_eps=0)
+    if recording:
+        config.update(hpo_phase="train", hpo_target_unique=6, hpo_ratio_limit=20.)
     config.pop("pg_num_iters")
     config.pop("dqn_num_train_eps")
     config_path = tmp_path / "config.yaml"
@@ -95,36 +96,48 @@ def test_hpo_latest_checkpoint_retains_exact_resume(tmp_path, method, target):
 
     interrupted = _run_recorded(config_path, resumed, interrupt=True)
     assert interrupted.returncode == 73, interrupted.stdout[-3000:] + interrupted.stderr[-5000:]
-    before_records = (resumed / "candidate_records.jsonl").read_bytes()
-    before_budget = json.loads((resumed / "candidate_budget.json").read_text())
     stopped = torch.load(resumed / "checkpoint.pt", map_location="cpu", weights_only=False)
-    assert before_budget["status"] == "INTERRUPTED"
-    assert 0 < before_budget["unique_evaluated"] < 6
-    assert before_budget["attempts_started"] == stopped["hpo_state"]["budget"]["attempts_started"]
+    assert 0 < stopped["training_budget_state"]["counted"] < 6
+    if recording:
+        before_records = (resumed / "candidate_records.jsonl").read_bytes()
+        before_budget = json.loads((resumed / "candidate_budget.json").read_text())
+        assert before_budget["status"] == "INTERRUPTED"
+        assert 0 < before_budget["unique_evaluated"] < 6
+        assert before_budget["attempts_started"] == stopped["hpo_state"]["budget"]["attempts_started"]
+    else:
+        assert stopped["hpo_state"] is None
     assert (resumed / "checkpoint.pt").is_file()
     assert not (resumed / "checkpoint.pt").is_symlink()
     _assert_success(_run_recorded(config_path, resumed, resume=True))
-    assert (resumed / "candidate_records.jsonl").read_bytes().startswith(before_records)
+    if recording:
+        assert (resumed / "candidate_records.jsonl").read_bytes().startswith(before_records)
 
     left = torch.load(full / "checkpoint.pt", map_location="cpu", weights_only=False)
     right = torch.load(resumed / "checkpoint.pt", map_location="cpu", weights_only=False)
-    keys = ["training_budget_state", "hpo_state", "rng_state"]
+    keys = ["training_budget_state", "hpo_state", "rng_state", "exploration_state"]
     keys += (["policy_state", "value_net_state", "opt_actor_state", "opt_critic_state"]
              if method == "a2c" else ["qnet_state", "target_net_state", "opt_state", "buffer"])
     for key in keys:
         _assert_nested_equal(left[key], right[key])
     _assert_nested_equal(left["predictor_ledger"]["phase_costs"], right["predictor_ledger"]["phase_costs"])
-    assert (full / "candidate_records.jsonl").read_bytes() == (resumed / "candidate_records.jsonl").read_bytes()
-    assert json.loads((full / "candidate_budget.json").read_text()) == json.loads((resumed / "candidate_budget.json").read_text())
+    if recording:
+        assert (full / "candidate_records.jsonl").read_bytes() == (resumed / "candidate_records.jsonl").read_bytes()
+        assert json.loads((full / "candidate_budget.json").read_text()) == json.loads((resumed / "candidate_budget.json").read_text())
 
     for out in (full, resumed):
         events = [json.loads(line) for line in (out / "checkpoint_events.jsonl").read_text().splitlines()]
         assert len(events) > 1, "the run must exercise repeated checkpoint writes"
         assert all(event["numbered_path"] is None for event in events)
+        assert all((event["budget"] is not None) is recording for event in events)
+        assert (out / "checkpoint.pt").is_file()
         assert not (out / "checkpoint.pt").is_symlink()
-        assert not list(out.glob("checkpoint-ep*.pt"))
-        assert not list(out.glob("checkpoint-iter*.pt"))
-        assert json.loads((out / "candidate_budget.json").read_text())["status"] == "COMPLETED"
+        assert sorted(path.name for path in out.glob("checkpoint*.pt")) == ["checkpoint.pt"]
+        assert not (out / "checkpoint.pt.tmp").exists()
+        if recording:
+            assert json.loads((out / "candidate_budget.json").read_text())["status"] == "COMPLETED"
+        else:
+            assert not (out / "candidate_budget.json").exists()
+            assert not (out / "candidate_records.jsonl").exists()
 
 
 @pytest.mark.parametrize("legacy_symlink", [False, True])
@@ -162,7 +175,7 @@ def test_latest_checkpoint_failure_preserves_previous_and_can_recover(
         assert old.read_bytes() == previous
 
 
-def test_non_hpo_numbered_checkpoint_history_is_unchanged(tmp_path):
+def test_explicit_numbered_saver_remains_available_for_legacy_callers(tmp_path):
     latest = tmp_path / "checkpoint.pt"
     for episode in (1, 2):
         numbered = tmp_path / f"checkpoint-ep{episode}.pt"

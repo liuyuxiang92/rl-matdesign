@@ -9,6 +9,7 @@ import torch
 import yaml
 
 from tests.test_experiment_reproducibility import _config, _popart_config, _run, _scientific_rows
+from tests.checkpoint_capture import run_with_checkpoint_snapshot
 from rl_matdesign.utils.seeding import capture_rng_state, restore_rng_state, isolated_rng
 from rl_matdesign.utils.timing import PredictorTimer
 
@@ -33,13 +34,13 @@ def test_inference_cannot_consume_training_rng_or_depend_on_query_order():
 
 @pytest.mark.parametrize('value_normalization', ['none', 'popart'])
 @pytest.mark.parametrize('exploration_adaptive', [True, False])
-@pytest.mark.parametrize('method,target,weights,mid', [
-    ('dqn', 'mc', 'qnet.pt', 'checkpoint-ep2.pt'),
-    ('dqn', 'bootstrap', 'qnet.pt', 'checkpoint-ep2.pt'),
-    ('a2c', 'bootstrap', 'policy.pt', 'checkpoint-iter1.pt'),
+@pytest.mark.parametrize('method,target,weights,step', [
+    ('dqn', 'mc', 'qnet.pt', 2),
+    ('dqn', 'bootstrap', 'qnet.pt', 2),
+    ('a2c', 'bootstrap', 'policy.pt', 1),
 ])
 def test_interrupted_runner_matches_uninterrupted_training(
-    tmp_path, method, target, weights, mid, value_normalization, exploration_adaptive,
+    tmp_path, method, target, weights, step, value_normalization, exploration_adaptive,
 ):
     cfg = _popart_config() if value_normalization == 'popart' else _config()
     cfg['value_normalization'] = value_normalization
@@ -50,9 +51,11 @@ def test_interrupted_runner_matches_uninterrupted_training(
     config = tmp_path / 'config.yaml'
     config.write_text(yaml.safe_dump(cfg))
     full, resumed = tmp_path / 'full', tmp_path / 'resumed'
-    _run(config, full, method, target, '--save-checkpoint-freq', '1')
+    snapshot = tmp_path / 'resume_snapshot.pt'
+    run_with_checkpoint_snapshot(config, full, method, target, snapshot,
+                                 '--save-checkpoint-freq', '1', step=step)
     resumed.mkdir()
-    shutil.copyfile(full / mid, resumed / 'checkpoint.pt')
+    shutil.copyfile(snapshot, resumed / 'checkpoint.pt')
     shutil.copyfile(full / 'std_scaler.bin', resumed / 'std_scaler.bin')
     if value_normalization == 'popart':
         shutil.copyfile(full / 'reward_calibration.json', resumed / 'reward_calibration.json')

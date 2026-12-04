@@ -127,7 +127,16 @@ def optimizer_steps(state):
 
 
 @pytest.mark.parametrize("mode", ["mc", "bootstrap"])
-def test_dqn_waves_keep_duplicates_failures_order_and_checkpoints(tmp_path, mode):
+def test_dqn_waves_keep_duplicates_failures_order_and_checkpoints(tmp_path, monkeypatch, mode):
+    snapshots = {}
+    save = training._save_checkpoint
+
+    def capture_latest(path, data, numbered_path=None):
+        result = save(path, data, numbered_path=numbered_path)
+        snapshots[data["training_episodes_completed"]] = torch.load(path, weights_only=False)
+        return result
+
+    monkeypatch.setattr(training, "_save_checkpoint", capture_latest)
     predictor = Predictor(8)
     env = ScriptedEnv(["A", "A", "B", "X", "A", "C", "C", "D", "E"], predictor)
     _, _, rows = run_dqn(env, tmp_path, train_count_duplicates=False, dqn_target_mode=mode)
@@ -145,11 +154,14 @@ def test_dqn_waves_keep_duplicates_failures_order_and_checkpoints(tmp_path, mode
     assert state["training_budget_state"]["counted"] == 5
     assert optimizer_steps(state) == {5}
     assert [r["reward"] for r in state["buffer"][1::2]] == [1, 1, 2, 1, 3, 3, 4, 5]
-    # Checkpoints at episodes 2 and 4 cannot contain prefetched unseen candidates.
-    two = torch.load(tmp_path / "checkpoint-ep2.pt", weights_only=False)
+    # Inspect each committed state before the next save replaces it. Midpoints
+    # cannot contain prefetched unseen candidates; no on-disk history is needed.
+    two = snapshots[2]
     assert two["training_episodes_completed"] == 2
     assert len(two["buffer"]) == 10
     assert optimizer_steps(two) == {2}
+    assert not list(tmp_path.glob("checkpoint-ep*.pt"))
+    assert not (tmp_path / "checkpoint.pt").is_symlink()
 
 
 def test_dqn_duplicate_guard_never_prefetches_past_last_allowed_update(tmp_path):

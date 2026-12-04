@@ -9,6 +9,7 @@ import torch
 import yaml
 
 from tests.test_experiment_reproducibility import _config, _popart_config, _run, _scientific_rows
+from tests.checkpoint_capture import run_with_checkpoint_snapshot
 
 
 def _controllers(checkpoint, method):
@@ -27,7 +28,10 @@ def test_gradient_pilot_is_not_training_and_exact_resume_does_not_recalibrate(
     config = tmp_path / "config.yaml"
     config.write_text(yaml.safe_dump(cfg))
     out = tmp_path / "run"
-    _run(config, out, method, target, "--save-checkpoint-freq", "1")
+    snapshot = tmp_path / "resume_snapshot.pt"
+    run_with_checkpoint_snapshot(config, out, method, target, snapshot,
+                                 "--save-checkpoint-freq", "1",
+                                 step=2 if method == "dqn" else 1)
 
     report_path = out / "gradient_calibration.json"
     report = json.loads(report_path.read_text())
@@ -85,8 +89,7 @@ def test_gradient_pilot_is_not_training_and_exact_resume_does_not_recalibrate(
 
     resumed = tmp_path / "resumed"
     resumed.mkdir()
-    mid = "checkpoint-ep2.pt" if method == "dqn" else "checkpoint-iter1.pt"
-    shutil.copyfile(out / mid, resumed / "checkpoint.pt")
+    shutil.copyfile(snapshot, resumed / "checkpoint.pt")
     shutil.copyfile(out / "std_scaler.bin", resumed / "std_scaler.bin")
     if normalization == "popart":
         shutil.copyfile(out / "reward_calibration.json", resumed / "reward_calibration.json")

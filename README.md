@@ -331,6 +331,14 @@ disabled, `episode` tracks actual samples and can exceed the configured budget.
 
 ## Checkpointing and resume
 
+Training keeps one latest `checkpoint.pt` per run for DQN, A2C, and REINFORCE.
+Each save writes a temporary file and atomically replaces the previous checkpoint
+after serialization succeeds. No numbered episode/iteration history is created.
+`--save-checkpoint-freq N` continues to control the save interval; no extra YAML
+parameter is needed. With multiple seeds, each seed has its own `checkpoint.pt`.
+Final model exports (`qnet.pt`, `policy.pt`, `value_net.pt`) remain separate.
+Existing numbered snapshots from older runs are not automatically deleted.
+
 The following commands use a prepared model environment and a local
 configuration (`/path/to/local/experiment.yaml` is a placeholder). Keep the same code, numerical environment, model/scaler assets,
 training settings and checkpoint frequency when resuming.
@@ -780,7 +788,7 @@ generation quota, sampled with the selected generation strategy.
 | `qnet.pt` | ✓ | — | DQN Q-network weights |
 | `policy.pt` | — | ✓ | Actor (PolicyNet) weights |
 | `value_net.pt` | — | A2C | Critic (ValueNet) weights |
-| `checkpoint.pt` | ✓ | ✓ | Latest mid-training checkpoint (symlink to numbered file) |
+| `checkpoint.pt` | ✓ | ✓ | Latest resumable training state, atomically replaced at each save |
 | `training_log.csv` | ✓ | ✓ | Per-episode: return, actor_loss, entropy, critic_loss, … |
 | `training_samples.csv` | ✓ | ✓ | One material/property record per budget-consuming training episode, using generated.csv column names |
 | `episode_timing.csv` | ✓ | ✓ | Incremental per-attempt wall time, MD/optimization task time, and RL update time |

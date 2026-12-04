@@ -1037,7 +1037,7 @@ def train_dqn_online(
 
     completed = start_ep
 
-    def _save_dqn_checkpoint(*, numbered_path=None):
+    def _save_dqn_checkpoint():
         with checkpoint_stage("dqn_train", train_attempts):
             _save_checkpoint(ckpt_path, {
                 "type": "dqn",
@@ -1060,7 +1060,7 @@ def train_dqn_online(
                 "exploration_state": _exploration_state(exploration),
                 "exploration_adaptive": exploration_adaptive,
                 **({"eps": eps} if not exploration_adaptive else {}),
-            }, numbered_path=numbered_path)
+            })
 
     def _prepare_online_wave(limit):
         # Include failed-only waves before deciding how to sample another one.
@@ -1238,12 +1238,12 @@ def train_dqn_online(
             or budget.consecutive_duplicates >= train_max_duplicate_attempts
         )
         if ckpt_path and ckpt_freq > 0 and (train_attempts % ckpt_freq == 0 or budget_stop):
-            # Preserve the existing periodic checkpoint-retention policy.
-            _numbered = (None if getattr(env, "hpo_recorder", None) is not None
-                         else ckpt_path.replace(".pt", f"-ep{train_attempts}.pt"))
-            _save_dqn_checkpoint(numbered_path=_numbered)
+            # Keep one synchronized resume point per run. Atomic replacement
+            # preserves the previous checkpoint until its successor is written,
+            # and replaces an old numbered-checkpoint symlink without following it.
+            _save_dqn_checkpoint()
             tqdm.write(f"[INFO] DQN checkpoint saved at episode {train_attempts} "
-                       f"(budget {completed}/{dqn_num_train_eps}) → {_numbered or ckpt_path}")
+                       f"(budget {completed}/{dqn_num_train_eps}) → {ckpt_path}")
 
     pbar.close()
     return qnet, scaler, metrics
@@ -2111,9 +2111,7 @@ def train_pg(
             (ckpt_freq > 0 and (it + 1) % ckpt_freq == 0)
             or stopping_incomplete or budget_finished
         ):
-            # HPO needs the latest synchronized state, not iteration history.
-            _numbered = (None if getattr(env, "hpo_recorder", None) is not None
-                         else ckpt_path.replace(".pt", f"-iter{it + 1}.pt"))
+            # Retain the latest synchronized state for ordinary and HPO runs.
             with checkpoint_stage("pg_train", it + 1):
                 _save_checkpoint(ckpt_path, {
                     "type": "pg",
@@ -2139,8 +2137,8 @@ def train_pg(
                     "hpo_state": env.hpo_recorder.checkpoint_state() if getattr(env, "hpo_recorder", None) is not None else None,
                     **budget.snapshot(),
                     "training_budget_history_complete": budget_history_complete,
-                }, numbered_path=_numbered)
-            tqdm.write(f"[INFO] PG checkpoint saved at iter {it + 1} → {_numbered or ckpt_path}")
+                })
+            tqdm.write(f"[INFO] PG checkpoint saved at iter {it + 1} → {ckpt_path}")
 
     outer_pbar.close()
     print(

@@ -97,7 +97,7 @@ def parse_args(argv=None) -> argparse.Namespace:
     p.add_argument("--save-checkpoint-freq", type=int, default=0, metavar="N",
                    dest="save_checkpoint_freq",
                    help="Save mid-training checkpoint every N episodes (DQN) or N iterations (PG). 0 disables. "
-                        "Saved atomically to <out>/checkpoint.pt.")
+                        "Each save atomically replaces <out>/checkpoint.pt; no numbered history is retained.")
     p.add_argument("--only-generate", action="store_true",
                    help="Skip training; load saved model + scaler and generate candidates only. "
                         "Defaults to loading <out>/policy.pt (PG) or <out>/qnet.pt (DQN) and <out>/std_scaler.bin.")
