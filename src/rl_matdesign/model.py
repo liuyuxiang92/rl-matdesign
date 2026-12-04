@@ -9,7 +9,7 @@ from .value_normalization import POPART_PROFILE, PopArt
 class _ValueRegressor(nn.Module):
     def __init__(self, value_normalization: str, value_normalization_profile: str) -> None:
         super().__init__()
-        if value_normalization not in ("none", "popart"):
+        if value_normalization not in ("none", "property_only", "popart"):
             raise ValueError(f"Unknown value normalization: {value_normalization!r}")
         if value_normalization_profile != POPART_PROFILE:
             raise ValueError(f"Unknown value normalization profile: {value_normalization_profile!r}")

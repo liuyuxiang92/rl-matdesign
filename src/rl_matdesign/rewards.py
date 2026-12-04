@@ -25,7 +25,7 @@ CALIBRATION_CANDIDATES = 100
 
 
 def reward_calibration_requested(config: Mapping) -> bool:
-    return config.get("value_normalization", "none") == "popart"
+    return config.get("value_normalization", "none") in ("property_only", "popart")
 
 
 def _mapping(value: Any, context: str) -> Mapping:

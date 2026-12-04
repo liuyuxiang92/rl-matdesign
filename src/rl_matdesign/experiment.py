@@ -145,8 +145,8 @@ def parse_args(argv=None) -> argparse.Namespace:
     p.add_argument("--train-max-duplicate-attempts", type=int, default=None,
                    help="Stop after this many consecutive duplicate training episodes in "
                         "unique-budget mode (default 1000). Overrides YAML.")
-    p.add_argument("--value-normalization", choices=["none", "popart"], default=None,
-                   help="Select raw rewards (none) or automatic property calibration and PopArt (popart).")
+    p.add_argument("--value-normalization", choices=["none", "property_only", "popart"], default=None,
+                   help="Select raw rewards (none), frozen property calibration only (property_only), or calibration plus PopArt (popart).")
     p.add_argument("--value-normalization-profile", choices=["popart_v1"], default=None,
                    help="Select the versioned value normalization recipe.")
     p.add_argument("--gradient-clipping", choices=["none", "clipping"], default=None,

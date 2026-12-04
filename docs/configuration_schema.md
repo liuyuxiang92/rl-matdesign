@@ -196,7 +196,7 @@ parameter definitions. A test checks it for drift.
 | Parameter | Type | Default / fallback | Constraints | Meaning |
 |---|---|---|---|---|
 | `method` | str | 'a2c' | dqn, reinforce, a2c | Training algorithm; inactive algorithm settings are retained. |
-| `value_normalization` | str | 'none' | none, popart | Use raw RL rewards, or automatic reward calibration and PopArt value targets for DQN and A2C. |
+| `value_normalization` | str | 'none' | none, property_only, popart | Raw rewards (none), frozen property calibration only (property_only), or calibration plus PopArt value targets (popart). |
 | `value_normalization_profile` | str | 'popart_v1' | popart_v1 | Versioned PopArt settings shared by DQN and A2C. |
 | `gradient_clipping` | str | 'none' | none, clipping | Disable clipping, or adapt the gradient norm cap from an evaluation-only 100-candidate pilot and subsequent learning gradients. |
 | `eval_seed` | int | 0 | >= 0; <= 4294967295 | Random seed for property evaluation and structure sampling. |

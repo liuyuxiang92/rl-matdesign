@@ -126,7 +126,7 @@ class Parameter:
 # Experiment defaults are defined once; each algorithm owns its warmup budget.
 PARAMETERS: dict[str, Parameter] = {
     "method": Parameter(str, "a2c", "Training algorithm; inactive algorithm settings are retained.", choices=("dqn", "reinforce", "a2c")),
-    "value_normalization": Parameter(str, "none", "Use raw RL rewards, or automatic reward calibration and PopArt value targets for DQN and A2C.", choices=("none", "popart")),
+    "value_normalization": Parameter(str, "none", "Raw rewards (none), frozen property calibration only (property_only), or calibration plus PopArt value targets (popart).", choices=("none", "property_only", "popart")),
     "value_normalization_profile": Parameter(str, "popart_v1", "Versioned PopArt settings shared by DQN and A2C.", choices=("popart_v1",)),
     "gradient_clipping": Parameter(str, "none", "Disable clipping, or adapt the gradient norm cap from an evaluation-only 100-candidate pilot and subsequent learning gradients.", choices=("none", "clipping")),
     "eval_seed": Parameter(int, 0, "Random seed for property evaluation and structure sampling.", minimum=0, maximum=2**32 - 1),
